@@ -5,6 +5,8 @@ import { pbkdf2Sync, randomUUID, generateKeyPairSync } from "node:crypto";
 import { rmSync } from "node:fs";
 import path from "node:path";
 import { TMP, chromiumOptions } from "./env.mjs";
+// Vaultwarden >= 1.38 rejects clients without a version header (version_header_missing)
+const CLIENT = { "Bitwarden-Client-Name": "web", "Bitwarden-Client-Version": "2026.10.0" };
 
 const SP = TMP;
 const EXT = path.resolve("dist/chrome");
@@ -58,7 +60,7 @@ const hash = pbkdf2Sync(mk, PW, 1, 32, "sha256").toString("base64");
 const otherDevice = randomUUID();
 const tokRes = await fetch(A + "/identity/connect/token", {
   method: "POST",
-  headers: { "Content-Type": "application/x-www-form-urlencoded" },
+  headers: { "Content-Type": "application/x-www-form-urlencoded", ...CLIENT },
   body: new URLSearchParams({
     grant_type: "password",
     username: EMAIL,
@@ -75,7 +77,7 @@ check("second device logged in", !!tok.access_token, JSON.stringify(tok).slice(0
 const other = (method, p, body) =>
   fetch(A + "/api" + p, {
     method,
-    headers: { Authorization: "Bearer " + tok.access_token, ...(body ? { "Content-Type": "application/json" } : {}) },
+    headers: { ...CLIENT, Authorization: "Bearer " + tok.access_token, ...(body ? { "Content-Type": "application/json" } : {}) },
     body: body ? JSON.stringify(body) : undefined,
   });
 
@@ -119,11 +121,13 @@ const wlan = v.items.find((i) => i.name === "WLAN Zuhause");
   const winPromise = ctx.waitForEvent("page", { timeout: 8000 }).catch(() => null);
   const r = await fetch(A + "/api/auth-requests/", {
     method: "POST",
-    headers: { "Content-Type": "application/json", "Device-Identifier": otherDevice, "Device-Type": "9" },
+    headers: { ...CLIENT, "Content-Type": "application/json", "Device-Identifier": otherDevice, "Device-Type": "9" },
     body: JSON.stringify({ email: EMAIL, deviceIdentifier: otherDevice, publicKey: Buffer.from(publicKey).toString("base64"), type: 0, accessCode: "abcdefghijklmnopqrstuvwxy" }),
   });
   check("other device: login request created", r.ok, String(r.status) + " " + (await r.text()).slice(0, 200));
   const win = await winPromise;
+  // a new window starts as about:blank; wait for its real address before checking it
+  await win?.waitForURL(/route=authRequests/, { timeout: 5000 }).catch(() => {});
   check("approval window opened by the notification", !!win && win.url().includes("route=authRequests"), win?.url());
 }
 

@@ -1,10 +1,11 @@
-// SSO login against Vaultwarden (server C, :8003) with the mock OpenID provider (:9100).
+// SSO login against Vaultwarden (server C, :8003) with the mock OpenID provider (:9100, or $OIDC_PORT).
 // The browser tab is simulated: the redirect chain is followed with fetch (incl. cookies).
 import { opened, resetStorage } from "./chrome-stub";
 import { LoginFlows } from "../src/background/login-flow";
 import { VaultService } from "../src/background/vault-service";
 
 const BASE = "http://localhost:8003";
+const IDP = `http://localhost:${process.env.OIDC_PORT ?? 9100}`;
 let failed = 0;
 const check = (n: string, ok: boolean, info: any = "") => {
   console.log((ok ? "PASS " : "FAIL ") + n + (ok ? "" : " " + JSON.stringify(info)));
@@ -25,8 +26,8 @@ async function runIdp(authorizeUrl: string, email: string): Promise<string> {
   let r = await fetch(authorizeUrl, { redirect: "manual" });
   keep(r);
   const idp = new URL(r.headers.get("location")!);
-  if (!idp.href.startsWith("http://localhost:9100/authorize")) throw new Error("unexpected redirect " + idp.href);
-  const done = new URL("http://localhost:9100/authorize/done");
+  if (!idp.href.startsWith(IDP + "/authorize")) throw new Error("unexpected redirect " + idp.href);
+  const done = new URL(IDP + "/authorize/done");
   for (const k of ["state", "redirect_uri", "nonce", "client_id", "code_challenge"])
     done.searchParams.set(k, idp.searchParams.get(k) ?? "");
   done.searchParams.set("email", email);

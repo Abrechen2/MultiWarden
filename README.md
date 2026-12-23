@@ -173,7 +173,7 @@ mkdir -p $MW_TEST_TMP
 openssl req -x509 -newkey rsa:2048 -nodes -subj /CN=localhost -days 365 \
   -keyout $MW_TEST_TMP/tls.key -out $MW_TEST_TMP/tls.crt
 
-./tests/reset-servers.sh                         # Vaultwarden on 8001, 8002 (test data) and 8003 (SSO), IdP on 9100
+./tests/reset-servers.sh                         # Vaultwarden on 8001, 8002 (test data) and 8003 (SSO), IdP on 9100 (OIDC_PORT)
 node tests/serve.mjs &                           # test websites on 9000
 node tests/tls-proxy.mjs 8443 8001 $MW_TEST_TMP/tls.key $MW_TEST_TMP/tls.crt &   # https for the CLI
 ./tests/run-all.sh                               # all tests (about 15–20 minutes)

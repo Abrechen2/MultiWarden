@@ -253,7 +253,16 @@ const CHANGED = "Geaendertes-Passwort-2026!";
   await p2.fill('input[name="server-url"]', A);
   await p2.fill('input[name="email"]', "alex@privat.test");
   // the approving browser opens its window as soon as the server announces the request (live sync)
-  const winPromise = one.ctx.waitForEvent("page", { predicate: (pg) => pg.url().includes("route=authRequests"), timeout: 20000 }).catch(() => null);
+  // a new window starts as about:blank, so its address is checked after it has loaded
+  const winPromise = (async () => {
+    const end = Date.now() + 20000;
+    while (Date.now() < end) {
+      const pg = await one.ctx.waitForEvent("page", { timeout: Math.max(1, end - Date.now()) }).catch(() => null);
+      if (!pg) return null;
+      if (await pg.waitForURL(/route=authRequests/, { timeout: 5000 }).then(() => true, () => false)) return pg;
+    }
+    return null;
+  })();
   await p2.click('[data-testid="login-device"]');
   await p2.waitForSelector('[data-testid="fingerprint"]', { timeout: 15000 });
   const phrase = (await p2.textContent('[data-testid="fingerprint"]')).trim();

@@ -5,6 +5,7 @@ import { chromium } from "playwright-core";
 import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import { TMP, chromiumOptions } from "./env.mjs";
+const IDP = `http://localhost:${process.env.OIDC_PORT ?? 9100}`;
 
 const SP = TMP;
 const EXT = path.resolve("dist/chrome");
@@ -322,7 +323,7 @@ const notifyFrame = (site) => waitFor(async () => site.frames().find((f) => f.ur
   await pop.fill('input[name="email"]', "ui@sso.test");
   await shot(pop, "f13-sso-start");
   await pop.click('[data-testid="sso-submit"]');
-  const idp = await findPage((u) => u.startsWith("http://localhost:9100/authorize"));
+  const idp = await findPage((u) => u.startsWith(IDP + "/authorize"));
   check("identity provider opened", !!idp);
   await idp.fill("#idp-email", "ui@sso.test");
   await shot(idp, "f14-sso-idp");
@@ -340,7 +341,7 @@ const notifyFrame = (site) => waitFor(async () => site.frames().find((f) => f.ur
     return st.accounts.find((a) => a.email === "ui@sso.test" && a.status === "unlocked");
   }, 20000);
   check("SSO account added", !!s && s.sso && s.hasMasterPassword, JSON.stringify(s));
-  check("IdP tab closed", !ctx.pages().some((p) => p.url().startsWith("http://localhost:9100") || p.url().includes("sso-connector")));
+  check("IdP tab closed", !ctx.pages().some((p) => p.url().startsWith(IDP) || p.url().includes("sso-connector")));
   await lw.waitForTimeout(800);
   await shot(lw, "f16-sso-done");
   // accounts overview with SSO info
