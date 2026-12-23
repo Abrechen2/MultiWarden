@@ -189,6 +189,23 @@ const card: any = { accountKey: "a", id: "c", type: CipherType.Card, reprompt: 0
     const list = await svc.pendingAuthRequests("a");
     check("auth request: pending list carries the public key shown", list[0]?.publicKey === shown, list[0]);
   }
+  {
+    // Vaultwarden >= 1.38 reports an open request as requestApproved: false with no responseDate
+    const { svc } = mkSvc(shown);
+    const now = new Date().toISOString();
+    svc.api = () => ({
+      send: async () => ({
+        data: [
+          { id: "open", publicKey: shown, creationDate: now, requestApproved: false, responseDate: null },
+          { id: "denied", publicKey: shown, creationDate: now, requestApproved: false, responseDate: now },
+          { id: "approved", publicKey: shown, creationDate: now, requestApproved: true, responseDate: now },
+        ],
+      }),
+    });
+    svc.unlocked = new Map([["a", {}]]);
+    const ids = (await svc.pendingAuthRequests("a")).map((x: any) => x.id);
+    check("auth request: open request with requestApproved false is pending", JSON.stringify(ids) === '["open"]', ids);
+  }
 
   console.log(failed ? `\n${failed} FAILED` : "\nall passed");
   process.exit(failed ? 1 : 0);

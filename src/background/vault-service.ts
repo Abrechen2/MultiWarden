@@ -1541,7 +1541,9 @@ export class VaultService {
     const out: AuthRequestView[] = [];
     for (const a of r?.data ?? []) {
       const created = Date.parse(a.creationDate);
-      if (a.requestApproved != null || !a.publicKey || (created && Date.now() - created > 15 * 60_000)) continue;
+      // answered = has a response date (Vaultwarden >= 1.38 sends requestApproved: false for open requests)
+      const answered = a.responseDate != null || a.requestApproved === true;
+      if (answered || !a.publicKey || (created && Date.now() - created > 15 * 60_000)) continue;
       out.push({
         accountKey,
         id: a.id,
