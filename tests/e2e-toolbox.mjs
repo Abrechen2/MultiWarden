@@ -209,7 +209,7 @@ const newLogin = (accountKey, name, username, uri, extra = {}) =>
       await chrome.windows.create({ url: `chrome-extension://${id}/popup.html?popout=1`, type: "popup", width: 420, height: 640 });
     }, extId);
     const w = await pp;
-    await w.waitForSelector('[data-testid="all-items"]', { timeout: 15000 });
+    await w.waitForSelector('[data-testid="all-items"], [data-testid="show-vault"]', { timeout: 15000 });
     await w.waitForTimeout(600);
     const n = await w.locator('[data-testid="suggestions"] [data-testid="item-row"][data-name="Scope-Login"]').count();
     await w.close();
@@ -224,7 +224,7 @@ const newLogin = (accountKey, name, username, uri, extra = {}) =>
   await p.getByRole("button", { name: "Bearbeiten", exact: true }).click();
   await p.waitForSelector('[data-testid="fill-scope"]');
   const opts = await p.$$eval('[data-testid="fill-scope"] option', (os) => os.map((o) => o.textContent));
-  check("options name the domain and the host", opts.some((o) => o.includes("shop.test und alle Subdomains")) && opts.some((o) => o.includes("Nur login.shop.test:9000")), JSON.stringify(opts));
+  check("options name the domain and the host", opts.some((o) => o.includes("shop.test:9000 und alle Subdomains")) && opts.some((o) => o.includes("Nur login.shop.test:9000")), JSON.stringify(opts));
   await p.selectOption('[data-testid="fill-scope"]', "host");
   await p.locator('[data-testid="fill-scope"]').scrollIntoViewIfNeeded();
   await p.screenshot({ path: `${SHOTS}/toolbox-fill-scope.png` });

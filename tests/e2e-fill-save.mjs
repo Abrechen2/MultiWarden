@@ -7,6 +7,14 @@ import { mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import { TMP, chromiumOptions } from "./env.mjs";
 
+/** On a host:port page the popup shows only the suggestions; open the full vault list (1.7.0). */
+async function expandVault(page) {
+  await page.waitForSelector('[data-testid="all-items"], [data-testid="show-vault"]', { timeout: 15000 });
+  const more = page.locator('[data-testid="show-vault"]');
+  if (await more.count()) await more.click();
+  await page.waitForSelector('[data-testid="all-items"]', { timeout: 5000 });
+}
+
 const EXT = path.resolve("dist/chrome");
 const SHOTS = process.env.SHOTS ?? TMP + "/shots";
 const PW = "Test-Passwort-123!";
@@ -140,7 +148,7 @@ async function submit(p) {
   const popupPromise = ctx.waitForEvent("page");
   await sw.evaluate((u) => chrome.windows.create({ url: u, type: "popup", width: 400, height: 640 }), `chrome-extension://${extId}/popup.html`);
   const pop = await popupPromise;
-  await pop.waitForSelector('[data-testid="all-items"]', { timeout: 15000 });
+  await expandVault(pop);
   await pop.waitForTimeout(500);
   const row = pop.locator('[data-testid="item-row"][data-name="Geraet richtig"]');
   await row.locator('button[aria-label="Weitere Optionen"]').click();

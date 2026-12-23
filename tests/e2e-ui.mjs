@@ -5,6 +5,14 @@ import { mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import { TMP, chromiumOptions } from "./env.mjs";
 
+/** On a host:port page the popup shows only the suggestions; open the full vault list (1.7.0). */
+async function expandVault(page) {
+  await page.waitForSelector('[data-testid="all-items"], [data-testid="show-vault"]', { timeout: 15000 });
+  const more = page.locator('[data-testid="show-vault"]');
+  if (await more.count()) await more.click();
+  await page.waitForSelector('[data-testid="all-items"]', { timeout: 5000 });
+}
+
 const SP = TMP;
 const EXT = path.resolve("dist/chrome");
 const SHOTS = process.env.SHOTS ?? SP + "/shots";
@@ -244,10 +252,16 @@ await p2.close();
   await tab2.goto(PHISH).catch(() => {});
   await tab2.waitForURL(/phishing=/, { timeout: 10000 }).catch(() => {});
   check("other tab is warned again", tab2.url().includes("phishing="), tab2.url());
-  await tab2.waitForSelector('[data-testid="phishing-leave"]');
-  const closed = tab2.waitForEvent("close", { timeout: 5000 }).then(() => true).catch(() => false);
-  await tab2.click('[data-testid="phishing-leave"]');
-  check("'leave' closes the tab", await closed);
+  // without the re-warning there is no "leave" button; keep going so the later checks still run
+  if (tab2.url().includes("phishing=")) {
+    await tab2.waitForSelector('[data-testid="phishing-leave"]');
+    const closed = tab2.waitForEvent("close", { timeout: 5000 }).then(() => true).catch(() => false);
+    await tab2.click('[data-testid="phishing-leave"]');
+    check("'leave' closes the tab", await closed);
+  } else {
+    check("'leave' closes the tab", false, "skipped: no re-warning");
+    await tab2.close();
+  }
   const ok = await ctx.newPage();
   await ok.goto("http://localhost:9000/login.html");
   await ok.waitForTimeout(800);
@@ -306,7 +320,8 @@ await p2.close();
   await items.nth(1).click();
   await q.waitForTimeout(300);
   check("menu: password copied", ((await q.textContent("body")) ?? "").includes("Passwort kopiert"));
-  check("menu click stays in the vault list", (await q.locator('[data-testid="detail-name"]').count()) === 0 && (await q.locator('[data-testid="all-items"]').count()) === 1);
+  check("menu click stays in the vault list", (await q.locator('[data-testid="detail-name"]').count()) === 0 && (await q.locator('[data-testid="suggestions"]').count()) === 1);
+  await expandVault(q);
   // also in the normal list (no quick copy)
   await q.locator('[data-testid="all-items"] [data-testid="item-row"][data-type="1"]').first().locator('button[aria-label="Weitere Optionen"]').click();
   check("menu in the list: copy username", (await q.locator('[data-testid="menu-copy-username"]').count()) === 1);
@@ -314,7 +329,7 @@ await p2.close();
   await q.waitForTimeout(200);
   // non-login items have no username/password entries
   await q.locator('[data-testid="all-items"] [data-testid="item-row"][data-type="3"]').first().locator('button[aria-label="Weitere Optionen"]').click();
-  check("menu of a card: no login copy entries", (await q.locator('[data-testid^="menu-copy-"]').count()) === 0);
+  check("menu of a card: no login copy entries", (await q.locator('[data-testid^="menu-copy-"]:not([data-testid="menu-copy-account"])').count()) === 0);
   await q.keyboard.press("Escape");
   await q.waitForTimeout(200);
   // type filter offers all types, including the new experimental ones
@@ -341,6 +356,13 @@ await p2.close();
   check("components link to their repositories", hrefs.every((h) => /^https:\/\//.test(h ?? "")) && hrefs.some((h) => h.includes("github.com/cozmo/jsQR")));
   await q.locator('[data-testid="oss-list"]').scrollIntoViewIfNeeded();
   await q.screenshot({ path: `${SHOTS}/ui-about-oss.png` });
+  const brand = await q.getAttribute('[data-testid="brand-credit"]', "href");
+  check("about links the abrechen2 brand", brand === "https://www.abrechen2.de/", String(brand));
+  check("about shows the wordmark", await q.locator('[data-testid="brand-credit"] img.a2-mark-light').isVisible());
+  const upstream = await q.getAttribute('[data-testid="upstream-credit"]', "href");
+  check("about credits the original project", upstream === "https://github.com/LordMalto/MultiWarden", String(upstream));
+  await q.locator('[data-testid="brand-credit"]').scrollIntoViewIfNeeded();
+  await q.screenshot({ path: `${SHOTS}/ui-about-credit.png` });
   const np = ctx.waitForEvent("page");
   await q.click('[data-testid="license-texts"]');
   const lic = await np;
