@@ -156,7 +156,7 @@ export async function loadGeneratorPolicy(): Promise<GeneratorPolicy | null> {
 }
 
 /** A password with the options last used in the generator (popup), for the inline menu / context menu / shortcut. */
-export async function generateWithSavedOptions(): Promise<string> {
+export async function generateWithSavedOptions(length?: number): Promise<string> {
   let o: any;
   try {
     o = (await chrome.storage.local.get("generatorOptions")).generatorOptions;
@@ -164,9 +164,9 @@ export async function generateWithSavedOptions(): Promise<string> {
     /* no storage (tests) */
   }
   const policy = await loadGeneratorPolicy();
-  const mode = policyMode(o?.mode === "passphrase" ? "passphrase" : "password", policy);
+  const mode = policyMode(length === undefined && o?.mode === "passphrase" ? "passphrase" : "password", policy);
   if (mode === "passphrase") return generatePassphrase(applyPassphrasePolicy({ ...DEFAULT_PASSPHRASE, ...(o?.passphrase ?? {}) }, policy));
-  return generatePassword(applyPasswordPolicy({ ...DEFAULT_PASSWORD, ...(o?.password ?? {}) }, policy));
+  return generatePassword(applyPasswordPolicy({ ...DEFAULT_PASSWORD, ...(o?.password ?? {}), ...(length === undefined ? {} : { length }) }, policy));
 }
 
 // ---------------------------------------------------------------------------------------------

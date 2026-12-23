@@ -50,6 +50,7 @@ const mock = {
   tokenRequests: 0,
   taskDone: false,
   cipherPuts: 0,
+  unsupported: false,
 };
 let userKey: Awaited<ReturnType<typeof generateCbcHmacKey>>;
 let kp: { publicKey: Uint8Array; privateKey: Uint8Array };
@@ -115,6 +116,7 @@ const server = http.createServer(async (req, res) => {
       return send(200, "ok", "text/plain");
     }
     if (u.pathname === "/identity/accounts/webauthn/assertion-options") {
+      if (mock.unsupported) return send(404, {});
       mock.challenge = b64u(crypto.getRandomValues(new Uint8Array(32)));
       return send(200, {
         Options: { Challenge: mock.challenge, Timeout: 60000, RpId: "localhost", AllowCredentials: [], UserVerification: "required", Extensions: {} },
@@ -173,7 +175,10 @@ const server = http.createServer(async (req, res) => {
           PrivateKey: encPrivateKey,
           Organizations: [{ Id: "org-risk", Name: "Risiko GmbH", UseRiskInsights: true, Enabled: true, Status: 2, Type: 2, UsePolicies: true }],
         },
-        Folders: [],
+        Folders: [
+          { Id: "short", Name: await encryptString("IT/Server", userKey) },
+          { Id: "long", Name: await encryptString("Support", userKey) },
+        ],
         Collections: [],
         Ciphers: [cipher],
         Policies: [],
@@ -229,7 +234,7 @@ const server = http.createServer(async (req, res) => {
     Login: {
       Username: await encryptString("pia", userKey),
       Password: await encryptString("geheim", userKey),
-      Uris: [{ Uri: await encryptString(BASE + "/login", userKey), Match: null }],
+      Uris: [{ Uri: await encryptString(BASE + "/login", userKey), Match: null }, { Uri: await encryptString("https://login.example.org:8443/settings", userKey), Match: 2 }],
       Totp: null,
     },
     FolderId: null,
@@ -369,7 +374,9 @@ const server = http.createServer(async (req, res) => {
 
   // 3. server without passkey login (Vaultwarden)
   {
-    const f = await rpc("loginPasskey", { server: "selfhosted", baseUrl: "http://localhost:8001" });
+    mock.unsupported = true;
+    const f = await rpc("loginPasskey", { server: "selfhosted", baseUrl: BASE });
+    mock.unsupported = false;
     check("unsupported server → clear error", f.step === "error" && /Passkey/.test(f.error ?? ""), f);
     await rpc("loginAck");
   }
@@ -413,6 +420,108 @@ const server = http.createServer(async (req, res) => {
     await p.close();
   }
 
+  // Register on a website, independently of passkey login to the web vault.
+  const site = await ctx.newPage();
+  await site.route("https://login.example.org:8443/**", route => route.fulfill({ contentType: "text/html", body: "<title>Registration</title>" }));
+  await site.goto("https://login.example.org:8443/settings/security");
+  const serviceUrl = "https://login.example.org:8443/settings/security";
+  const matching = await rpc("getPageMatches", { url: serviceUrl });
+  const unrelated = await rpc("getPageMatches", { url: serviceUrl.replace(":8443", ":8085") });
+  check("other service has no suggestions", matching.itemIds.length === 1 && unrelated.itemIds.length === 0);
+  const dialog = ctx.waitForEvent("page", { timeout: 8000 });
+  const register = () => site.evaluate(async () => {
+    const cred = await navigator.credentials.create({ publicKey: {
+      rp: { name: "Example" }, user: { id: new Uint8Array([1]), name: "pia", displayName: "Pia" },
+      challenge: crypto.getRandomValues(new Uint8Array(32)), pubKeyCredParams: [{ type: "public-key", alg: -7 }],
+      authenticatorSelection: { residentKey: "required", userVerification: "discouraged" },
+    } });
+    return cred?.id;
+  }).catch(() => null);
+  const result = register();
+  const dlg = await dialog;
+  await dlg.getByTestId("fido2-save").waitFor({ timeout: 5000 });
+  check("unique matching login selected for registration", await dlg.locator('[data-testid="fido2-existing"].on').count() === 1);
+  if (await dlg.locator('[data-testid="fido2-existing"].on').count()) {
+    await dlg.getByTestId("fido2-save").click();
+    const credentialId = await result;
+    check("registration returned credential", !!credentialId);
+    await rpc("sync", { accountKey: (await rpc("getState")).accounts[0].key });
+    const saved = (await rpc("getVault")).items.find((i: any) => i.id === "c-passkey-1");
+    check("passkey and password survive sync", saved.login.fido2?.[0]?.rpId === "login.example.org" && saved.login.password === "ganz-neu-2026");
+
+    await site.bringToFront();
+    const signInDialog = ctx.waitForEvent("page", { timeout: 8000 });
+    const signIn = site.evaluate(async () => {
+      const credential = await navigator.credentials.get({ publicKey: {
+        challenge: crypto.getRandomValues(new Uint8Array(32)), userVerification: "discouraged",
+      } });
+      return credential?.id;
+    }).catch(() => null);
+    await (await signInDialog).getByTestId("fido2-signin").click({ timeout: 5000 });
+    check("stored passkey used for sign-in", !!credentialId && (await signIn) === credentialId);
+
+    await site.bringToFront();
+    const repeatDialog = ctx.waitForEvent("page", { timeout: 8000 });
+    const repeat = register();
+    const again = await repeatDialog;
+    await again.getByTestId("fido2-existing").waitFor({ timeout: 5000 });
+    check("existing passkey is never preselected for replacement", await again.locator('[data-testid="fido2-new-item"].on').count() === 1);
+    await again.close();
+    await repeat;
+  }
+  const popup = await ctx.newPage();
+  // In a regular tab the active URL is the extension itself. Supply the actual site's match response.
+  await popup.addInitScript((page) => {
+    const send = chrome.runtime.sendMessage.bind(chrome.runtime);
+    chrome.runtime.sendMessage = ((...args: any[]) => args[0]?.rpc === "getPageMatches" ? Promise.resolve({ ok: true, data: page }) : (send as any)(...args)) as any;
+  }, unrelated);
+  await popup.goto(`chrome-extension://${extId}/popup.html`);
+  await popup.getByTestId("show-vault").waitFor({ timeout: 5000 });
+  check("other service hides unrelated vault entries", !(await popup.getByTestId("all-items").count()));
+  await popup.getByTestId("show-vault").click();
+  check("full vault remains accessible", await popup.getByTestId("all-items").isVisible());
+  popup.setDefaultTimeout(5000);
+  await popup.getByTestId("all-items").locator("[data-name]").first().click();
+  check("diagnosis available", await popup.getByTestId("fill-diagnosis").count() === 1);
+  await popup.getByTestId("edit").click();
+  const password = popup.locator('input[autocomplete="new-password"]').first();
+  const before = await password.inputValue();
+  for (const [id, length] of [["short", 10], ["long", 20]] as const) {
+    await popup.getByTestId("edit-folder").selectOption(id);
+    check("folder change preserves current password", await password.inputValue() === before);
+    await popup.getByTestId("folder-length").click();
+    await popup.getByTestId("folder-length-input").fill(String(length));
+    await popup.getByTestId("folder-length-save").click();
+    await popup.getByTestId("folder-length").filter({ hasText: String(length) }).waitFor();
+    await password.fill("");
+    await popup.getByTestId("generate-password").click();
+    await popup.waitForFunction(n => document.querySelector<HTMLInputElement>('input[autocomplete="new-password"]')?.value.length === n, length);
+    check("generated length " + length, (await password.inputValue()).length === length);
+    await password.fill(before);
+  }
+  await popup.getByTestId("edit-folder").selectOption("short");
+  await popup.getByTestId("folder-length").filter({ hasText: "10" }).waitFor();
+  await popup.getByTestId("suggest-name").click();
+  check("folder and port in proposed name", (await popup.getByTestId("edit-name").inputValue()).startsWith("IT/Server · localhost:"));
+  const initialName = await popup.getByTestId("edit-name").inputValue();
+  const pattern = "{Kunde} – {Dienst} – {Benutzer}";
+  await popup.getByTestId("folder-template").click();
+  await popup.getByTestId("template-input").fill("{Passwort}");
+  check("invalid template blocked", await popup.getByTestId("template-save").isDisabled());
+  await popup.getByTestId("template-input").fill(pattern);
+  check("live template preview", (await popup.getByTestId("template-preview").textContent()) === `Server – localhost:${PORT} – pia`);
+  await popup.getByTestId("template-save").click();
+  await popup.getByTestId("folder-template").filter({ hasText: pattern }).waitFor();
+  check("saving template does not rename item", (await popup.getByTestId("edit-name").inputValue()) === initialName);
+  await popup.getByTestId("edit-folder").selectOption("long");
+  await popup.getByTestId("suggest-name").filter({ hasText: "Support · localhost" }).waitFor();
+  await popup.getByTestId("edit-folder").selectOption("short");
+  await popup.getByTestId("suggest-name").filter({ hasText: "Server – localhost" }).click();
+  check("template retained after switching folders", (await popup.getByTestId("edit-name").inputValue()) === `Server – localhost:${PORT} – pia`);
+  await popup.getByTestId("folder-template").click();
+  await popup.getByTestId("template-reset").click();
+  await popup.getByTestId("suggest-name").filter({ hasText: "IT/Server · localhost" }).waitFor();
+  check("default restored without modifying password", await password.inputValue() === before);
   await ctx.close();
   server.close();
   console.log(failed ? `${failed} FAILED` : "ALL PASSED");

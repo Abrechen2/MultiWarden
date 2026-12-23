@@ -3,7 +3,7 @@
 // honour it too; "Standard" leaves the match empty and follows the global setting.
 import { t, tk } from "../shared/i18n";
 import { UriMatch } from "../shared/types";
-import { baseDomain, hostOf, isPortScopedHost } from "../shared/uri";
+import { baseDomain, hostOf, isPortScopedHost, portOf } from "../shared/uri";
 
 export type FillScope = "default" | "domain" | "host" | "custom";
 
@@ -56,7 +56,8 @@ export function domainLabel(uris: Uri[]): string {
   const d = baseDomain(firstUri(uris));
   // IPs, localhost, names without a dot: no subdomains, and the port is part of the match
   if (d && isPortScopedHost(d)) return hostLabel(uris);
-  return d ? t("{domain} und alle Subdomains", { domain: d }) : t("Ganze Domain inkl. Subdomains");
+  const port = portOf(firstUri(uris));
+  return d ? t("{domain} und alle Subdomains", { domain: port ? d + ":" + port : d }) : t("Ganze Domain inkl. Subdomains");
 }
 
 export function hostLabel(uris: Uri[]): string {

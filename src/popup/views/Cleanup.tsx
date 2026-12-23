@@ -2,6 +2,7 @@
 // opens the item so the user decides.
 import { useEffect, useMemo, useState } from "preact/hooks";
 import {
+  plainHttp, conflictingLogins,
   portlessLocalUris,
   reusedAcrossAccounts,
   staleOnThisDevice,
@@ -17,7 +18,7 @@ import { call } from "../rpc";
 import { formatDay, itemKey } from "../util";
 import { ALL_ACCOUNTS, AccountSelect, useToolAccount } from "./tool-account";
 
-type SectionId = "nosite" | "noport" | "stale" | "reuse";
+type SectionId = "http" | "conflicts" | "nosite" | "noport" | "stale" | "reuse";
 
 export function CleanupTool() {
   const app = useApp();
@@ -50,6 +51,8 @@ export function CleanupTool() {
       ),
     [all, accountKey],
   );
+  const http = useMemo(() => plainHttp(scoped), [scoped]);
+  const conflicts = useMemo(() => conflictingLogins(scoped), [scoped]);
   const nosite = useMemo(() => withoutWebsite(scoped), [scoped]);
   const noport = useMemo(() => portlessLocalUris(scoped), [scoped]);
   const stale = useMemo(
@@ -191,6 +194,15 @@ export function CleanupTool() {
             ))}
           </div>
         )}
+      </Section>
+
+      <Section id="http" title={t("Unverschlüsselte Websites")} count={http.length}
+        desc={t("Prüfe, ob der Dienst HTTPS unterstützt, bevor du die Adresse änderst.")}>
+        <div class="card">{http.map(i => <Row key={itemKey(i)} i={i} />)}</div>
+      </Section>
+      <Section id="conflicts" title={t("Abweichende Passwörter")} count={conflicts.length}
+        desc={t("Gleicher Benutzer und Host mit gleichem Port im selben Konto. Unterschiedliche Pfade können beabsichtigt sein.")}>
+        <div class="card">{conflicts.map(i => <Row key={itemKey(i)} i={i} />)}</div>
       </Section>
 
       <Section

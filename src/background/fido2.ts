@@ -39,6 +39,7 @@ interface Fido2Request {
   frameId: number;
   windowId: number;
   origin: string;
+  url: string;
   rpId: string;
   /** normalised base64url challenge */
   challenge: string;
@@ -199,6 +200,7 @@ export class Fido2Service {
       frameId,
       windowId: tab.windowId,
       origin,
+      url,
       rpId,
       challenge: normB64url(o.challenge),
       options: o,
@@ -393,7 +395,7 @@ export class Fido2Service {
         r.excluded = await this.isExcluded(r); // vault may have been unlocked meanwhile
         if (r.excluded) base.kind = "excluded";
       }
-      const matches = (await this.svc.matchesForUrl(r.origin + "/")).filter((i) => i.edit);
+      const matches = (await this.svc.matchesForUrl(r.url)).filter((i) => i.edit);
       base.existingLogins = matches.map((i) => ({
         accountKey: i.accountKey,
         itemId: i.id,

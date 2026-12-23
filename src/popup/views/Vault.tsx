@@ -1,3 +1,4 @@
+import { hostOf, portOf } from "../../shared/uri";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { AccountPublic, CipherType, ItemView } from "../../shared/types";
 import { canCreateIn } from "./ItemEdit";
@@ -165,7 +166,16 @@ export function VaultView() {
   };
 
   const filtered = useMemo(() => vault.items.filter(passes).sort(compareItems), [vault, filters, folderName]);
-  const results = useMemo(() => (search ? filtered.filter((i) => searchMatch(i, search)) : filtered), [filtered, search]);
+  const collectionNames = useMemo(() => new Map(vault.collections.map(c => [c.accountKey + "::" + c.id, c.name])), [vault]);
+  const results = useMemo(() => search ? filtered.filter(i => {
+    const prefix = i.accountKey + "::";
+    return searchMatch(i, search, [
+      folderName(i) ?? "",
+      ...i.collectionIds.map(id => collectionNames.get(prefix + id) ?? ""),
+      app.accountMap.get(i.accountKey)?.label ?? "",
+      app.accountMap.get(i.accountKey)?.serverLabel ?? "",
+    ]);
+  }) : filtered, [filtered, search, folderName, collectionNames, app.accountMap]);
   const suggestions = useMemo(() => {
     const set = new Set(app.page.itemIds);
     const order = new Map(app.page.itemIds.map((k, idx) => [k, idx]));
@@ -183,6 +193,7 @@ export function VaultView() {
 
   const anyFilter = !!(filters.account || filters.vault || filters.collection || filters.folder || filters.type);
 
+  const [expandedPage, setExpandedPage] = useState("");
   useEffect(() => setLimit(PAGE), [search, filters]);
   useEffect(() => {
     const el = sentinel.current;
@@ -192,7 +203,7 @@ export function VaultView() {
     });
     io.observe(el);
     return () => io.disconnect();
-  }, [results.length, limit]);
+  }, [results.length, limit, expandedPage, app.page.url]);
 
   const setF = (k: keyof typeof filters, v: string | null) => {
     const next = { ...filters, [k]: v };
@@ -218,6 +229,8 @@ export function VaultView() {
   };
 
   const showSections = !search && !anyFilter;
+  const service = app.page.host && portOf(app.page.url) ? hostOf(app.page.url) : null;
+  const compact = showSections && !!service && expandedPage !== app.page.url;
 
   return (
     <>
@@ -260,7 +273,11 @@ export function VaultView() {
               icon={TYPE_ICON[tx]}
               onClick={() => {
                 setAddOpen(false);
-                app.go({ name: "edit", newType: tx, accountKey: filters.account ?? undefined });
+                const folders = vault.folders.filter(f => (!filters.account || f.accountKey === filters.account) &&
+                  "name:" + f.name.toLocaleLowerCase("de") === filters.folder);
+                const folder = folders.length === 1 ? folders[0] : undefined;
+                app.go({ name: "edit", newType: tx, accountKey: folder?.accountKey ?? filters.account ?? undefined,
+                  prefill: folder ? { folderId: folder.id } : undefined });
               }}
             >
               {TYPE_LABEL[tx]}
@@ -404,7 +421,7 @@ export function VaultView() {
                     {t("Autofill-Vorschläge")}
                     {app.page.host && (
                       <span class="muted small" style={{ fontWeight: 500, marginLeft: 6 }}>
-                        {app.page.host}
+                        {service || app.page.host}
                       </span>
                     )}
                   </h2>
@@ -421,7 +438,7 @@ export function VaultView() {
                           newType: CipherType.Login,
                           prefill: {
                             login: { uris: [{ uri: app.page.url.split("?")[0] }], passkeys: 0 } as any,
-                            name: app.page.host.replace(/^www\./, ""),
+                            name: (service || app.page.host).replace(/^www\./, ""),
                           },
                         })
                       }
@@ -431,7 +448,7 @@ export function VaultView() {
                       </span>
                       <div class="text">
                         <div class="title">{t("Keine passenden Logins")}</div>
-                        <div class="subtitle">{t("Login für {host} hinzufügen", { host: app.page.host })}</div>
+                        <div class="subtitle">{t("Login für {host} hinzufügen", { host: service || app.page.host })}</div>
                       </div>
                     </div>
                   )}
@@ -441,10 +458,15 @@ export function VaultView() {
                 </div>
               </section>
             )}
-            {showSections && favorites.length > 0 && (
+            {compact && results.length > 0 && (
+              <button class="btn btn-ghost btn-sm" data-testid="show-vault" onClick={() => setExpandedPage(app.page.url)}>
+                {t("Alle Einträge")} ({results.length})
+              </button>
+            )}
+            {!compact && showSections && favorites.length > 0 && (
               <ItemSection title={t("Favoriten")} items={favorites} multi={multi} testid="favorites" />
             )}
-            {results.length > 0 ? (
+            {compact ? null : results.length > 0 ? (
               <ItemSection
                 title={showSections ? t("Alle Einträge") : t("Ergebnisse")}
                 items={results.slice(0, limit)}
@@ -468,7 +490,7 @@ export function VaultView() {
                 )}
               </div>
             )}
-            {results.length > limit && <div ref={sentinel} style={{ height: 20 }} />}
+            {!compact && results.length > limit && <div ref={sentinel} style={{ height: 20 }} />}
           </>
         )}
       </main>

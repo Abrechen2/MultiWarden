@@ -1,3 +1,5 @@
+import { FolderTemplate } from "./FolderTemplate";
+import { FolderLength } from "./FolderLength";
 import { useMemo } from "preact/hooks";
 import { useApp } from "../app-state";
 import { AccountBadge, useToast } from "../components";
@@ -90,6 +92,8 @@ export function FoldersView() {
                       <span class="t">{f.name}</span>
                     </div>
                     <div class="subtitle">{t("{n} Einträge", { n: count(acc.key, f.id) })}</div>
+                    <FolderLength account={acc.key} id={f.id} />
+                    <FolderTemplate key={acc.key + f.id} account={acc.key} id={f.id} folder={f.name} />
                   </div>
                   <div class="actions">
                     <button

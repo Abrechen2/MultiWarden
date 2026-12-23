@@ -1,4 +1,7 @@
+import { FolderTemplate } from "./FolderTemplate";
 import { useEffect, useMemo, useState } from "preact/hooks";
+import { FolderLength } from "./FolderLength";
+import { suggestedName, folderLengths, validLength } from "../../shared/folder-defaults";
 import { isRestricted } from "../../shared/policies";
 import { generateUsername, generateWithSavedOptions, passwordStrength } from "../../shared/generator";
 import { loadGenState } from "./Generator";
@@ -110,6 +113,10 @@ export function ItemEditView({ route }: { route: Extract<Route, { name: "edit" }
     () => app.vault.folders.filter((f) => f.accountKey === item.accountKey).sort((a, b) => a.name.localeCompare(b.name, "de")),
     [app.vault, item.accountKey],
   );
+  const folder = folders.find(f => f.id === item.folderId);
+  const scope = folder ? JSON.stringify([item.accountKey, folder.id]) : "";
+  const [template, setTemplate] = useState<{ scope: string; value?: string }>();
+  const nameSuggestion = scope && template?.scope !== scope ? "" : suggestedName(item, folder?.name, scope ? template?.value : undefined);
   const orgs = app.vault.organizations.filter((o) => o.accountKey === item.accountKey);
   // organization policies: "remove individual vault" and "restricted item types"
   const pol = app.accountMap.get(item.accountKey)?.policies;
@@ -222,6 +229,12 @@ export function ItemEditView({ route }: { route: Extract<Route, { name: "edit" }
             )}
             <Field label={t("Name")}>
               <TextInput value={item.name} onValue={(v) => set({ name: v })} autoFocus={isNew} name="item-name" data-testid="edit-name" />
+              {nameSuggestion && nameSuggestion !== item.name && (
+                <button type="button" class="btn btn-ghost btn-sm" style={{ whiteSpace: "normal", overflowWrap: "anywhere", height: "auto" }}
+                  data-testid="suggest-name" onClick={() => set({ name: nameSuggestion })}>
+                  {t("Vorschlag übernehmen")} · {nameSuggestion}
+                </button>
+              )}
             </Field>
             {(orgs.length > 0 || item.organizationId) && (
               <Field
@@ -286,6 +299,9 @@ export function ItemEditView({ route }: { route: Extract<Route, { name: "edit" }
                 </button>
               </div>
             </Field>
+            {folder && item.login && <FolderTemplate key={scope} account={item.accountKey} id={folder.id}
+              folder={folder.name} item={item} onChange={value => setTemplate({ scope, value })} />}
+            {folder && item.login && <FolderLength key={item.accountKey + folder.id} account={item.accountKey} id={folder.id} />}
           </div>
 
           {item.type === CipherType.Login && item.login && (
@@ -337,7 +353,7 @@ export function ItemEditView({ route }: { route: Extract<Route, { name: "edit" }
                     <button
                       type="button"
                       class="icon-btn sm"
-                      title={t("Passwort generieren")}
+                      data-testid="generate-password" title={t("Passwort generieren")}
                       aria-label={t("Passwort generieren")}
                       onClick={async () => {
                         if (item.login?.password) {
@@ -348,10 +364,15 @@ export function ItemEditView({ route }: { route: Extract<Route, { name: "edit" }
                           });
                           if (!ok) return;
                         }
-                        // same options as in the generator (password or passphrase), recorded in the history
-                        const pw = await generateWithSavedOptions();
-                        setLogin({ password: pw });
-                        call("generatorHistoryAdd", { value: pw, kind: "password", site: item.name || undefined }).catch(() => {});
+                        try {
+                          const n = folder ? (await folderLengths(item.accountKey))[folder.id] : undefined;
+                          const pw = await generateWithSavedOptions(validLength(n) ? n : undefined);
+                          if (validLength(n) && pw.length !== n) toast.show(t("Die Generatorregeln haben Vorrang vor der Ordnerlänge."));
+                          setItem(current => current === item ? { ...current, login: { ...current.login!, password: pw } } : current);
+                          call("generatorHistoryAdd", { value: pw, kind: "password", site: item.name || undefined }).catch(() => {});
+                        } catch {
+                          toast.show(t("Fehler"), "error");
+                        }
                       }}
                     >
                       <Icon name="refresh" size={16} />

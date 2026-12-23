@@ -30,16 +30,23 @@ check("localhost other port", dom("http://localhost:3000", "http://localhost:808
 check("single-label host other port", dom("http://nas:8080", "http://nas:9000/") === false);
 check("single-label host same port", dom("http://nas:8080", "http://nas:8080/x") === true);
 // normal domains keep Bitwarden's base-domain behaviour
-check("domain other port still matches", dom("https://nas.example.de:8443", "https://nas.example.de:5001/") === true);
+check("domain other port excluded", dom("https://nas.example.de:8443", "https://nas.example.de:5001/") === false);
 check("domain subdomain still matches", dom("https://example.de", "https://login.example.de/") === true);
-// explicit match types are untouched
+check("default port does not match custom service", !dom("https://example.de", "https://example.de:8080/"));
+const service = makeMatchContext("http://192.0.2.36:8080/login", []);
+for (const mode of [UriMatch.Domain, UriMatch.Host, UriMatch.StartsWith]) {
+  check("other service excluded " + mode, !uriMatches("http://192.0.2.36:8085", mode, service, UriMatch.Domain));
+  check("same service " + mode, uriMatches("http://192.0.2.36:8080", mode, service, UriMatch.Domain));
+}
+check("prefix cannot truncate port", !uriMatches("http://192.0.2.36:808", UriMatch.StartsWith, service, UriMatch.Domain));
+check("prefix cannot extend hostname", !uriMatches("https://example.de", UriMatch.StartsWith, makeMatchContext("https://example.de.test/", []), UriMatch.Domain));
 check(
   "Host match unchanged",
   uriMatches("https://192.0.2.10:8080", UriMatch.Host, makeMatchContext("https://192.0.2.10:9443/", []), UriMatch.Domain) ===
     false,
 );
 check(
-  "StartsWith ignores the port rule only by its own logic",
+  "StartsWith still matches a longer path on the same port",
   uriMatches("https://192.0.2.10:9443/app", UriMatch.StartsWith, makeMatchContext("https://192.0.2.10:9443/app/x", []), UriMatch.Domain),
 );
 
@@ -88,7 +95,7 @@ check("no-scheme URI ranks like http(s)", q("wiki.example.de:8443/app") === q("h
   svc.accountPolicies = () => undefined;
   svc.defaultMatchFor = () => UriMatch.Domain;
   Object.defineProperty(svc, "sortedAccounts", { value: [{ key: "a" }] });
-  const items = [item("domain", "https://example.de"), item("host", "https://wiki.example.de:8443"), item("path", "https://wiki.example.de:8443/app")];
+  const items = [item("domain", "https://example.de:8443"), item("host", "https://wiki.example.de:8443"), item("path", "https://wiki.example.de:8443/app")];
   svc.ensureVault = async () => ({ items, equivalentDomains: [] });
   svc.lastUsed = new Map([["a", { domain: 3, host: 2, path: 1 }]]);
   const order = (await svc.matchesForUrl(url)).map((i: any) => i.id);

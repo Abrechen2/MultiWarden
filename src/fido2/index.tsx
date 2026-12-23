@@ -1,6 +1,6 @@
 // Passkey dialog: choose a passkey to sign in, or where to save a new one.
 import { render } from "preact";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { Fido2AccountView, Fido2SessionData, Fido2Verify } from "../shared/messages";
 import { PasswordInput, Spinner } from "../popup/components";
 import { Icon, Logo } from "../popup/icons";
@@ -140,12 +140,23 @@ function Dialog() {
   const [err, setErr] = useState<string | null>(null);
   const [showUnlock, setShowUnlock] = useState(false);
 
+  const initialized = useRef(false);
   const load = async () => {
     try {
       const d = await call("fido2Session", { token });
       setS(d);
       if (d.kind === "get" && d.candidates.length === 1) setSel(d.candidates[0].accountKey + "::" + d.candidates[0].itemId);
       if (d.kind === "create") {
+        // Never switch a user's selection on refresh or preselect a passkey replacement.
+        if (!initialized.current && d.accounts.some((a) => a.unlocked)) {
+          initialized.current = true;
+          const matches = d.existingLogins.filter((l) => d.userName && l.userName === d.userName);
+          if (matches.length === 1 && !matches[0].hasPasskey) {
+            const l = matches[0];
+            setAccount(l.accountKey);
+            setSel("item::" + l.accountKey + "::" + l.itemId);
+          }
+        }
         setAccount((cur) => {
           const ok = d.accounts.filter((a) => a.unlocked);
           return cur && ok.some((a) => a.key === cur) ? cur : (ok[0]?.key ?? null);

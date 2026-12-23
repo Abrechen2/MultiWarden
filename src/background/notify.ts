@@ -60,7 +60,7 @@ const SHOW_DELAY = 2500;
 
 function hostOf(url: string): string {
   try {
-    return new URL(url).hostname.toLowerCase();
+    return new URL(url).host.toLowerCase();
   } catch {
     return "";
   }

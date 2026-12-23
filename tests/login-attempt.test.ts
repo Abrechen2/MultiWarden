@@ -26,6 +26,7 @@ const NOW = 2_000;
 /** after a completed page load unless `nav` is false (SPA timer path: no navigation seen) */
 const cls = (a: Attempt, s: PageState | null, now: number, nav = true) => classifyOutcome(a, s, now, nav);
 
+check("another service cannot confirm success", cls(attempt({ url: "https://example.de:8080/login" }), state(frame("https://example.de:8085/home")), NOW) === "unknown");
 check("password field again -> failure", cls(attempt(), state(frame(LOGIN, { hasPassword: true, hasUsername: true })), NOW) === "failure");
 check("password field on the next page of the same site -> failure",
   cls(attempt(), state(frame("https://example.de/login?error=1", { hasPassword: true })), NOW) === "failure");

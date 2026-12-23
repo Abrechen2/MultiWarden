@@ -38,15 +38,15 @@ export function baseDomain(uri: string): string | null {
 }
 
 /**
- * IP addresses, localhost and names without a dot: self-hosted machines where each port is its own
- * service, so base-domain matching also compares the port.
+ * IP addresses, localhost and single-label hosts have no registrable parent domain.
+ * For these hosts, domain and host matching have the same scope.
  */
 export function isPortScopedHost(host: string): boolean {
   return IP_RE.test(host) || host === "localhost" || !host.includes(".");
 }
 
 /** Explicit port, "" for the scheme's default – http on 80 and https on 443 count as the same service. */
-function portOf(uri: string): string | null {
+export function portOf(uri: string): string | null {
   const u = parseUrl(uri);
   return u ? u.port : null;
 }
@@ -81,7 +81,7 @@ export function hostnameOf(uri: string): string | null {
 
 export function displayHost(uri: string): string {
   const u = parseUrl(uri);
-  return u ? u.hostname.replace(/^www\./, "") : uri;
+  return u ? u.host.replace(/^www\./, "") : uri;
 }
 
 export interface MatchContext {
@@ -112,7 +112,7 @@ export function uriMatches(cipherUri: string, match: UriMatch | null | undefined
       if (!ctx.domain) return false;
       const d = baseDomain(cipherUri);
       if (!d || !ctx.equivalentDomains.has(d) || !sameSchemeKind(cipherUri, ctx.url)) return false;
-      return !(isPortScopedHost(d) || isPortScopedHost(ctx.domain)) || portOf(cipherUri) === ctx.port;
+      return portOf(cipherUri) === ctx.port;
     }
     case UriMatch.Host: {
       const h = hostOf(cipherUri);
@@ -120,6 +120,8 @@ export function uriMatches(cipherUri: string, match: UriMatch | null | undefined
     }
     case UriMatch.StartsWith:
       return (
+        ctx.host !== null &&
+        hostOf(cipherUri) === ctx.host &&
         sameSchemeKind(cipherUri, ctx.url) && (ctx.url.startsWith(normalizeUri(cipherUri)) || ctx.url.startsWith(cipherUri))
       );
     case UriMatch.Exact:

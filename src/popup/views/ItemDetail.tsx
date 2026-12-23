@@ -4,6 +4,7 @@ import { EventType } from "../../shared/events";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { b64encode, decryptFileData, deserializeKey } from "../../crypto/bw";
 import { CipherType, FieldType, ItemView, UriMatch } from "../../shared/types";
+import { hostOf, isBlockedUrl, portOf, hostnameOf } from "../../shared/uri";
 import { describeScope } from "../fill-scope";
 import { useApp } from "../app-state";
 import {
@@ -556,6 +557,23 @@ function ItemDetailInner({ item, itemKeyStr }: { item: ItemView; itemKeyStr: str
                 </KV>
               );
             })}
+            {app.page.host && (
+              <details class="small" data-testid="fill-diagnosis">
+                <summary style={{ cursor: "pointer" }}>{t("Ausfüllhilfe")} · {hostOf(app.page.url)}</summary>
+                <div>{acc?.label} · {acc?.serverLabel}</div>
+                <div>{app.page.itemIds.includes(itemKey(item))
+                  ? t("Die Website passt zu einer gespeicherten Regel.")
+                  : l.uris.some(u => hostnameOf(u.uri) === hostnameOf(app.page.url) && portOf(u.uri) !== portOf(app.page.url))
+                    ? t("Gleicher Host, anderer Port. Prüfe die gespeicherte Adresse.")
+                    : t("Kein Vorschlag. Prüfe Adresse, Pfad und Vergleichsregel.")}</div>
+                {isBlockedUrl(app.page.url, app.state.settings.blockedDomains) && <div>{t("Website gesperrt")}</div>}
+                {!app.state.settings.inlineMenu && <div>{t("Das Menü im Eingabefeld ist deaktiviert.")}</div>}
+                {item.reprompt === 1 && <div>{t("Dieser Eintrag erfordert eine Bestätigung.")}</div>}
+                {!app.state.settings.passkeys ? <div>{t("Passkeys sind deaktiviert.")}</div>
+                  : !app.page.url.startsWith("https:") && app.page.host !== "localhost" &&
+                    <div>{t("Passkeys benötigen HTTPS oder localhost.")}</div>}
+              </details>
+            )}
             {describeScope(l.uris, defaultMatch) && (
               <KV label={t("Ausfüllen auf")}>
                 <span data-testid="fill-scope-info">{describeScope(l.uris, defaultMatch)}</span>

@@ -40,6 +40,7 @@ import {
   selfHostedUrls,
 } from "../shared/types";
 import { canCopyInto } from "../shared/items";
+import { folderKey, setFolderLength, templateKey, setFolderTemplate } from "../shared/folder-defaults";
 import { makeMatchContext, matchQuality, uriMatches } from "../shared/uri";
 import { AccountApi, bearerJson, camelize, CLIENT_NAME, decodeJwt, HttpError, sendBody } from "./api";
 import { local, session } from "./store";
@@ -1066,6 +1067,8 @@ export class VaultService {
     await this.saveAccounts();
     await local.remove([
       "sync:" + key,
+      folderKey(key),
+      templateKey(key),
       "lastUsed:" + key,
       "loginOutcome:" + key,
       "outcomeAsked:" + key,
@@ -1480,6 +1483,8 @@ export class VaultService {
   async deleteFolder(accountKey: string, folderId: string) {
     const acc = this.account(accountKey);
     await this.api(acc).send("DELETE", `/folders/${folderId}`);
+    await setFolderLength(accountKey, folderId).catch(() => {});
+    await setFolderTemplate(accountKey, folderId).catch(() => {});
     await this.sync(accountKey);
   }
 

@@ -1,7 +1,7 @@
 // Decides what became of a login attempt from the page state observed afterwards (pure; the probe that
 // collects the state lives elsewhere). A wrong "success" can end up recommending an entry, so whenever
 // the evidence is ambiguous the answer is "unknown" - that only means a question may be asked.
-import { baseDomain } from "../shared/uri";
+import { baseDomain, portOf } from "../shared/uri";
 import type { CollectResult } from "../shared/messages";
 
 export interface Attempt {
@@ -62,6 +62,8 @@ function isOpaque(origin: string): boolean {
 export function classifyOutcome(a: Attempt, s: PageState | null, now: number, afterNavigation: boolean): Outcome {
   // written so that NaN timestamps count as expired
   if (!s || !s.topFrame || !(now - a.at <= ATTEMPT_TTL)) return "unknown";
+  const port = portOf(a.url);
+  if (port === null || portOf(s.url) !== port || portOf(s.topFrame.url) !== port) return "unknown";
   if (baseDomain(s.url) !== a.site || baseDomain(s.topFrame.url) !== a.site) return "unknown";
 
   // the probe may or may not list the top frame among the frames; duplicates are harmless

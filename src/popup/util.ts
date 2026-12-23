@@ -85,11 +85,12 @@ export function normalize(s: string) {
   return s.toLocaleLowerCase("de").normalize("NFKD").replace(/[̀-ͯ]/g, "");
 }
 
-export function searchMatch(i: ItemView, q: string): boolean {
+export function searchMatch(i: ItemView, q: string, context: string[] = []): boolean {
   if (!q) return true;
   const n = normalize(q);
   const hay = [
     i.name,
+    ...context,
     subtitle(i),
     i.login?.username ?? "",
     ...(i.login?.uris.map((u) => u.uri) ?? []),
@@ -97,7 +98,8 @@ export function searchMatch(i: ItemView, q: string): boolean {
   ]
     .filter(Boolean)
     .join("\n");
-  return normalize(hay).includes(n);
+  const text = normalize(hay);
+  return n.trim().split(/\s+/).every(word => text.includes(word));
 }
 
 export function compareItems(a: ItemView, b: ItemView) {

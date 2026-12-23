@@ -90,8 +90,8 @@ const folderName = (i: ItemView) => (i.folderId === "f1" ? "Privat" : i.folderId
   check("IP logins on different ports are not duplicates", findDuplicates([ip("p1", "http://10.0.0.5:8080"), ip("p2", "http://10.0.0.5:9443")]).length === 0);
   check("IP logins on the same port are duplicates", findDuplicates([ip("p1", "http://10.0.0.5:8080"), ip("p2", "https://10.0.0.5:8080/login")]).length === 1);
   check(
-    "domain logins still group across ports",
-    findDuplicates([ip("p1", "https://nas.example.de:8443"), ip("p2", "https://nas.example.de:5001")]).length === 1,
+    "domain logins on different ports are separate",
+    findDuplicates([ip("p1", "https://nas.example.de:8443"), ip("p2", "https://nas.example.de:5001")]).length === 0,
   );
   const ws = compareGroup([login("w1", { password: "pw" }), login("w2", { password: "pw " })], folderName);
   check("passwords differing only in whitespace differ", ws.find((d) => d.key === "password")?.same === false, ws);

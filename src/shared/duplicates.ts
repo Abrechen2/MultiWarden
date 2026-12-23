@@ -1,6 +1,6 @@
 // Duplicate check over the items passed in – one account or several (callers pass unlocked accounts only).
 import { CipherType, ItemView } from "./types";
-import { isPortScopedHost, parseUrl } from "./uri";
+import { parseUrl } from "./uri";
 
 export type DuplicateMode = "site" | "sitePassword";
 
@@ -22,9 +22,7 @@ function hostsOf(item: ItemView): string[] {
     if (!u.uri.trim()) continue;
     const parsed = parseUrl(u.uri.trim());
     if (!parsed) continue;
-    const hostname = parsed.hostname.toLowerCase();
-    // IPs, localhost and single-label hosts: every port is its own service (same rule as URI matching)
-    const h = isPortScopedHost(hostname) ? parsed.host.toLowerCase() : hostname;
+    const h = parsed.host.toLowerCase();
     out.add(h.replace(/^www\./, ""));
   }
   return [...out];
@@ -190,7 +188,7 @@ export function sameSharedItem(a: ItemView, b: ItemView): boolean {
 /**
  * Groups of duplicate entries (at least two each). Deleted entries and entries that could not be
  * decrypted are ignored. Logins are duplicates when they have the same username on the same website
- * (host without "www."; with the port on IP / localhost / single-label hosts); in mode "sitePassword" the password must match as well.
+ * (host without "www."; including non-default ports); in mode "sitePassword" the password must match as well.
  * Items may come from several accounts; a shared item seen by two accounts counts once.
  */
 export function findDuplicates(items: ItemView[], mode: DuplicateMode = "site"): DuplicateGroup[] {

@@ -78,3 +78,29 @@ export function reusedAcrossAccounts(items: ItemView[]): ItemView[][] {
   }
   return [...groups.values()].filter((g) => new Set(g.map((i) => i.accountKey)).size >= 2);
 }
+
+export function plainHttp(items: ItemView[]): ItemView[] {
+  return activeLogins(items).filter(i => i.login!.uris.some(u => /^http:\/\//i.test(u.uri.trim())));
+}
+
+/** Compare within one account and service only. Never return the compared passwords. */
+export function conflictingLogins(items: ItemView[]): ItemView[] {
+  const groups = new Map<string, Set<ItemView>>();
+  for (const item of activeLogins(items)) {
+    const { username, password, uris } = item.login!;
+    if (!username || !password || !item.viewPassword || item.reprompt) continue;
+    for (const { uri } of uris) {
+      const url = parseUrl(uri);
+      if (!url || !WEB.has(url.protocol)) continue;
+      const key = JSON.stringify([item.accountKey, url.host, username]);
+      if (!groups.has(key)) groups.set(key, new Set());
+      groups.get(key)!.add(item);
+    }
+  }
+  const conflicts = new Set<ItemView>();
+  for (const group of groups.values()) {
+    if (new Set(Array.from(group, i => i.login!.password)).size > 1)
+      for (const item of group) conflicts.add(item);
+  }
+  return [...conflicts];
+}

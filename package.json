@@ -1,6 +1,6 @@
 {
   "name": "multiwarden",
-  "version": "1.6.2",
+  "version": "1.7.0",
   "description": "Multi-Account-Client für Bitwarden-kompatible Server als Browser-Erweiterung",
   "scripts": {
     "build": "node build.mjs",
