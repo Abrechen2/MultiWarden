@@ -19,11 +19,14 @@ import {
   sha256,
 } from "../src/crypto/bw";
 import { utf8 } from "../src/crypto/utils";
+import { CLIENT_NAME, CLIENT_VERSION } from "../src/background/api";
 
 const PW = "Test-Passwort-123!";
 
 async function j(url: string, init: any = {}) {
-  const r = await fetch(url, init);
+  // Vaultwarden >= 1.38 rejects logins without the client version header
+  const headers = { "Bitwarden-Client-Name": CLIENT_NAME, "Bitwarden-Client-Version": CLIENT_VERSION, ...(init.headers ?? {}) };
+  const r = await fetch(url, { ...init, headers });
   const t = await r.text();
   let body: any = t;
   try {
