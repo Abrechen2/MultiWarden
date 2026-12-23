@@ -1221,5 +1221,8 @@
  "Ausfüllen und speichern?": "¿Autorrellenar y guardar?",
  "{origin} wird als Website zu „{name}“ hinzugefügt. Danach wird dieser Eintrag hier vorgeschlagen und beim Speichern-Hinweis erkannt. Nur fortfahren, wenn du der Seite vertraust.": "{origin} se añadirá como sitio web a «{name}». Después, este elemento se sugerirá aquí y lo reconocerá el aviso de guardado. Continúa solo si confías en esta página.",
  "Ausgefüllt, aber die Website konnte nicht gespeichert werden: {error}": "Rellenado, pero no se pudo guardar el sitio web: {error}",
- "Ausgefüllt und gespeichert": "Rellenado y guardado"
+ "Ausgefüllt und gespeichert": "Rellenado y guardado",
+ "Herkunft": "Origen",
+ "Basiert auf MultiWarden von LordMalto, unabhängig weiterentwickelt und abgesichert von abrechen2.": "Basado en MultiWarden de LordMalto, desarrollado y reforzado de forma independiente por abrechen2.",
+ "Ein Projekt von": "Un proyecto de"
 }

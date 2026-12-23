@@ -1,7 +1,7 @@
 import { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { applyAppearance, contrast, DEFAULT_CUSTOM, normalizeHex, schemeOf } from "../../shared/appearance";
-import { LANGUAGES, t, tk } from "../../shared/i18n";
+import { LANGUAGES, lang, t, tk } from "../../shared/i18n";
 import { Settings, UriMatch } from "../../shared/types";
 import { normalizeBlockedDomain } from "../../shared/uri";
 import { mergeTimeoutPolicies, timeoutAllowed } from "../../shared/policies";
@@ -1078,6 +1078,9 @@ function CustomColors() {
   );
 }
 
+const BRAND_URL = "https://www.abrechen2.de/";
+const UPSTREAM_URL = "https://github.com/LordMalto/MultiWarden";
+
 function AboutSection({ title, show }: SectionProps) {
   const app = useApp();
   const ext = (path: string) => (typeof chrome !== "undefined" && chrome.runtime?.getURL ? chrome.runtime.getURL(path) : path);
@@ -1107,6 +1110,35 @@ function AboutSection({ title, show }: SectionProps) {
                 "MultiWarden ist freie Software unter der GNU GPL v3 (oder neuer). Hier stehen die Lizenztexte aller enthaltenen Open-Source-Komponenten.",
               )}
             </div>
+          </div>
+          <Icon name="external" size={16} />
+        </a>
+        <a
+          class="settings-row clickable link-row"
+          href={UPSTREAM_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          data-testid="upstream-credit"
+        >
+          <div class="grow">
+            <div>{t("Herkunft")}</div>
+            <div class="desc">
+              {t("Basiert auf MultiWarden von LordMalto, unabhängig weiterentwickelt und abgesichert von abrechen2.")}
+            </div>
+          </div>
+          <Icon name="external" size={16} />
+        </a>
+        <a
+          class="settings-row clickable link-row"
+          href={lang() === "de" ? BRAND_URL : `${BRAND_URL}en/`}
+          target="_blank"
+          rel="noopener noreferrer"
+          data-testid="brand-credit"
+        >
+          <div class="grow">
+            <div class="desc">{t("Ein Projekt von")}</div>
+            <img class="a2-mark a2-mark-light" src={ext("brand/abrechen2-wordmark-light.svg")} alt="<abrechen2 />" />
+            <img class="a2-mark a2-mark-dark" src={ext("brand/abrechen2-wordmark-dark.svg")} alt="<abrechen2 />" />
           </div>
           <Icon name="external" size={16} />
         </a>

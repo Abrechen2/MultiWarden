@@ -1221,5 +1221,8 @@
  "Ausfüllen und speichern?": "Remplir et enregistrer ?",
  "{origin} wird als Website zu „{name}“ hinzugefügt. Danach wird dieser Eintrag hier vorgeschlagen und beim Speichern-Hinweis erkannt. Nur fortfahren, wenn du der Seite vertraust.": "{origin} sera ajouté comme site web à « {name} ». Cet élément sera ensuite proposé ici et reconnu par l'invite d'enregistrement. Ne continuez que si vous faites confiance à cette page.",
  "Ausgefüllt, aber die Website konnte nicht gespeichert werden: {error}": "Rempli, mais le site web n'a pas pu être enregistré : {error}",
- "Ausgefüllt und gespeichert": "Rempli et enregistré"
+ "Ausgefüllt und gespeichert": "Rempli et enregistré",
+ "Herkunft": "Origine",
+ "Basiert auf MultiWarden von LordMalto, unabhängig weiterentwickelt und abgesichert von abrechen2.": "Basé sur MultiWarden de LordMalto, développé et renforcé de façon indépendante par abrechen2.",
+ "Ein Projekt von": "Un projet de"
 }

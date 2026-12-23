@@ -1807,3 +1807,27 @@ button.link:focus-visible {
 .dup-diff.secret .v {
   font-weight: 600;
 }
+
+/* abrechen2 wordmark in "About": the light variant has dark text, the dark variant white text */
+.a2-mark {
+  display: block;
+  width: 132px;
+  height: auto;
+}
+.a2-mark-dark {
+  display: none;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .a2-mark-light {
+    display: none;
+  }
+  :root:not([data-theme="light"]) .a2-mark-dark {
+    display: block;
+  }
+}
+:root[data-theme="dark"] .a2-mark-light {
+  display: none;
+}
+:root[data-theme="dark"] .a2-mark-dark {
+  display: block;
+}

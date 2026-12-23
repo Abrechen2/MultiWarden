@@ -13,8 +13,22 @@
   <img src="docs/screenshots/vault.png" width="300" alt="Vault with autofill suggestions from three accounts">
 </p>
 
+<p align="center">
+  A project by <a href="https://www.abrechen2.de/en/"><code>&lt;abrechen2 /&gt;</code></a>
+</p>
+
 > [!NOTE]
 > MultiWarden is an unofficial project and is not affiliated with Bitwarden Inc. It only talks to the public client API and uses Bitwarden's documented encryption format.
+
+## Origin
+
+MultiWarden was started by [LordMalto](https://github.com/LordMalto/MultiWarden), whose repository has not changed since October 2026. This repository continues it independently: a security audit with fixes (stricter decryption, Argon2id limits, inline-menu clickjacking protection, visibility checks before filling, stricter domain matching), plus new features such as copying and moving items between accounts, the cleanup assistant and port-aware matching for self-hosted services. Like the original it is licensed under the GPL-3.0.
+
+## Install
+
+**Firefox:** download `MultiWarden-<version>.xpi` from the [latest release](https://github.com/Abrechen2/MultiWarden/releases/latest) and drag it into Firefox (or about:addons → gear → "Install Add-on From File"). The add-on is signed by Mozilla and updates itself.
+
+**Chrome, Edge, Opera:** build it yourself (see [Development](#development)) and load `dist/chrome` (Opera: `dist/opera`) as an unpacked extension.
 
 ## What is it?
 
@@ -113,7 +127,7 @@ A tab of its own in the bottom bar; every tool works within one selected account
 - Only encrypted vault data and tokens are stored locally (`chrome.storage.local`). Decrypted keys live only in volatile session storage – except with the vault timeout "Never", as in the official client.
 - Websites and content scripts have no access to this storage. The inline menu runs in an isolated iframe and needs a one-time token bound to the tab, frame and URL.
 - PIN and biometrics protect the user key with a key of their own (PIN: Argon2id, biometrics: the authenticator's PRF output).
-- External requests only go to your accounts' servers, to Have I Been Pwned (only when checking, with k-anonymity), to Bitwarden's phishing list (only if enabled), to the alias services you use in the generator, to 2fa.directory (only when loading the list in the password report; nothing about your items is sent) and, when receiving a Send, to the server from the link.
+- External requests only go to your accounts' servers, to Have I Been Pwned (only when checking, with k-anonymity), to Bitwarden's phishing list (only if enabled), to the alias services you use in the generator, to 2fa.directory (only when loading the list in the password report; nothing about your items is sent) and, when receiving a Send, to the server from the link. Firefox itself checks this repository's `updates.json` for new versions.
 
 ## Development
 
@@ -210,3 +224,15 @@ Other sources:
 - Development tools (esbuild, TypeScript, Playwright, Prettier, qrcode) are not part of the extension.
 
 Bitwarden is a trademark of Bitwarden Inc. MultiWarden is an independent project and is neither endorsed nor reviewed by Bitwarden Inc.
+
+---
+
+<p align="center">
+  <a href="https://www.abrechen2.de/en/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="static/brand/abrechen2-wordmark-dark.svg">
+      <img src="static/brand/abrechen2-wordmark-light.svg" width="160" alt="<abrechen2 />">
+    </picture>
+  </a><br>
+  <sub><code>// Self-built. Self-hosted.</code></sub>
+</p>
