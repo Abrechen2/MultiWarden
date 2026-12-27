@@ -4,3 +4,4 @@ release/
 CLAUDE.local.md
 docs/superpowers/
 .serena/
+.public-tree-denylist

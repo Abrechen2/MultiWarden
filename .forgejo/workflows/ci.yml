@@ -1,0 +1,21 @@
+name: CI (Forgejo)
+
+# Runs on the homelab Forgejo runner (label `homelab-docker`, job image node:22-bookworm).
+# Because this directory exists, Forgejo ignores .github/workflows; keep both files in step.
+
+on:
+  push:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Typecheck + public tree
+    runs-on: homelab-docker
+    steps:
+      - uses: https://code.forgejo.org/actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: npm ci
+      - run: npm run check

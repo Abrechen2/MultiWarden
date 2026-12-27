@@ -7,7 +7,9 @@
     "build:test": "MW_TEST=1 node build.mjs",
     "typecheck": "tsc --noEmit",
     "format": "prettier --write \"src/**/*.{ts,tsx,css}\"",
-    "package": "node scripts/package.mjs"
+    "package": "node scripts/package.mjs",
+    "check:public": "node scripts/check-public-tree.mjs && node --test scripts/check-public-tree.test.mjs",
+    "check": "npm run typecheck && npm run check:public"
   },
   "author": "",
   "license": "GPL-3.0-or-later",
