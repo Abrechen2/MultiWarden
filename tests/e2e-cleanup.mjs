@@ -175,6 +175,17 @@ check("three conflicting logins created", !!itemA && !!itemB && !!itemC);
 }
 
 // ------------------------------------------------------------------------------ duplicate check
+for (const language of ["de", "en", "fr", "es"]) {
+  await rpc("setSettings", { language });
+  const p = await popup();
+  await p.getByTestId("tab-tools").click();
+  await p.getByTestId("tool-duplicates").click();
+  const review = await p.getByTestId("tool-cleanup").textContent();
+  const trash = await p.getByTestId("dup-group").filter({ hasText: "Shop A" }).getByTestId("dup-clean").textContent();
+  check(`${language}: review tab and trash action have distinct labels`, review && trash && review !== trash, review);
+  await p.close();
+}
+await rpc("setSettings", { language: "de" });
 {
   const p = await popup();
   await p.click('[data-testid="tab-tools"]');

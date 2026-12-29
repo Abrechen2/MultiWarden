@@ -52,7 +52,7 @@ export function ToolsView() {
           {(
             [
               ["duplicates", t("Duplikate")],
-              ["cleanup", t("Aufräumen")],
+              ["cleanup", t("Einträge prüfen")],
               ["report", t("Bericht")],
               ["send", t("Send")],
               ["receive", t("Empfangen")],
@@ -160,7 +160,11 @@ function DuplicatesTool() {
 
   return (
     <div data-testid="duplicates">
-      <div class="tool-intro muted small">{t("Sucht doppelte Einträge in einem oder allen entsperrten Konten.")}</div>
+      <div class="tool-intro muted small">
+        {t(
+          "Sucht Duplikate in einem oder allen entsperrten Konten. Erst nach deiner Bestätigung kommen die vorgeschlagenen Einträge in den Papierkorb.",
+        )}
+      </div>
       <div class="tool-controls">
         {accounts.length > 1 && <AccountSelect value={accountKey} onChange={setAccountKey} accounts={accounts} allowAll />}
         <label class="tool-account">
@@ -208,7 +212,7 @@ function DuplicatesTool() {
                       data-testid="dup-clean"
                       onClick={() => clean(assessment)}
                     >
-                      {t("Bereinigen")}
+                      {t("Duplikate in den Papierkorb")}
                     </button>
                   )}
                 </div>

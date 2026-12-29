@@ -148,7 +148,7 @@ export function CleanupTool() {
     <div data-testid="cleanup">
       <div class="tool-intro muted small">
         {t(
-          "Zeigt Logins, die aufgeräumt werden könnten. Es wird nichts verändert; die Auswertung läuft auf deinem Gerät.",
+          "Prüft Logins auf deinem Gerät und zeigt Hinweise, ohne etwas zu ändern.",
         )}
       </div>
       <div class="tool-controls">
