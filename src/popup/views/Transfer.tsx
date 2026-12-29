@@ -1,5 +1,5 @@
 // Vault export (Bitwarden formats + zip with attachments) and import (Bitwarden, browsers, other managers).
-import { strToU8, zipSync } from "fflate";
+import { strToU8, unzipSync, zipSync } from "fflate";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { decryptFileData, deserializeKey } from "../../crypto/bw";
 import { useApp } from "../app-state";
@@ -49,6 +49,33 @@ const EXPORT_FORMATS: [string, string][] = [
   ["zip", tk(".zip (mit Anhängen)")],
 ];
 
+/** Reserve original names first so a generated suffix never takes a later entry's name. */
+function zipNames(names: string[], kind: "folder" | "file"): string[] {
+  const clean = names.map((name) => {
+    const safe = name.replace(/[/\\><:"|?*]/g, "_").replace(/[. ]+$/, "");
+    return kind === "folder" ? safe.replace(/__+/g, "_") || "item" : safe || "attachment";
+  });
+  const reserved = new Set(clean.map((name) => name.toLowerCase()));
+  const next = new Map<string, number>();
+  return clean.map((name) => {
+    const key = name.toLowerCase();
+    let n = next.get(key) ?? 0;
+    if (!n) {
+      next.set(key, 1);
+      return name;
+    }
+    const dot = kind === "file" ? name.lastIndexOf(".") : -1;
+    const split = dot > 0 ? dot : name.length;
+    let candidate: string;
+    do {
+      candidate = `${name.slice(0, split)}_${n++}${name.slice(split)}`;
+    } while (reserved.has(candidate.toLowerCase()));
+    reserved.add(candidate.toLowerCase());
+    next.set(key, n);
+    return candidate;
+  });
+}
+
 /** Personal attachments as files in a zip next to data.json (like the official zip export). */
 async function buildZip(
   json: string,
@@ -56,32 +83,44 @@ async function buildZip(
   items: { id: string; name: string; attachments: { id: string; fileName: string }[] }[],
 ) {
   const files: Record<string, Uint8Array> = { "data.json": strToU8(json) };
-  let skipped = 0;
-  const used = new Map<string, number>();
-  for (const it of items) {
-    if (!it.attachments.length) continue;
-    let dir = it.name.replace(/[/\\><:"|?*]/g, "_").replace(/__+/g, "_") || "item";
-    const n = used.get(dir) ?? 0;
-    used.set(dir, n + 1);
-    if (n) dir += "_" + n;
-    const names = new Map<string, number>();
+  const groups = items.filter((it) => it.attachments.length);
+  const dirs = zipNames(
+    groups.map((it) => it.name),
+    "folder",
+  );
+  let expected = 0;
+  for (const [i, it] of groups.entries()) {
+    expected += it.attachments.length;
+    const downloaded: { name: string; data: Uint8Array }[] = [];
     for (const a of it.attachments) {
       try {
         const d = await call("attachmentDownload", { accountKey, itemId: it.id, attachmentId: a.id });
         const res = await fetch(d.url, { credentials: "omit", cache: "no-store" });
         if (!res.ok) throw new Error(String(res.status));
         const plain = await decryptFileData(new Uint8Array(await res.arrayBuffer()), deserializeKey(d.key));
-        let name = d.fileName.replace(/[/\\><:"|?*]/g, "_");
-        const k = names.get(name) ?? 0;
-        names.set(name, k + 1);
-        if (k) name = name.replace(/(\.[^.]*)?$/, (ext) => `_${k}${ext}`);
-        files[`attachments/${dir}/${name}`] = plain;
+        downloaded.push({ name: d.fileName, data: plain });
       } catch {
-        skipped++;
+        // Count missing files from the finished archive, including failed downloads.
       }
     }
+    const names = zipNames(
+      downloaded.map((file) => file.name),
+      "file",
+    );
+    downloaded.forEach((file, j) => {
+      files[`attachments/${dirs[i]}/${names[j]}`] = file.data;
+    });
   }
-  return { zip: zipSync(files, { level: 6 }), skipped };
+  const zip = zipSync(files, { level: 6 });
+  // Inspect the central directory without decompressing the attachments a second time.
+  const paths = new Set<string>();
+  unzipSync(zip, {
+    filter: ({ name }) => {
+      if (name.startsWith("attachments/")) paths.add(name.toLowerCase());
+      return false;
+    },
+  });
+  return { zip, skipped: expected - paths.size };
 }
 
 export function ExportView() {
@@ -133,7 +172,8 @@ export function ExportView() {
         const personal = app.vault.items.filter((i) => i.accountKey === accountKey && !i.organizationId && !i.deletedDate);
         const { zip, skipped } = await buildZip(r.data, accountKey, personal);
         saveFile(zip.slice().buffer as ArrayBuffer, r.fileName.replace(/\.json$/, ".zip"), "application/zip");
-        toast.show(skipped ? t("Exportiert – {n} Anhänge konnten nicht gespeichert werden", { n: skipped }) : t("Tresor exportiert"));
+        if (skipped) toast.show(t("Exportiert – {n} Anhänge konnten nicht gespeichert werden", { n: skipped }), "error");
+        else toast.show(t("Tresor exportiert"));
       } else {
         saveFile(r.data, r.fileName, format === "csv" ? "text/csv" : "application/json");
         toast.show(t("Tresor exportiert"));
