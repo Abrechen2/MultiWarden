@@ -23,7 +23,7 @@ import {
 import { b64decode, b64encode, equalBytes, randomBytes } from "../crypto/utils";
 import type { SerializedKey } from "../crypto/bw";
 import { newGuid } from "../crypto/utils";
-import type { PageMatch, UnlockResult } from "../shared/messages";
+import type { ImportResult, PageMatch, UnlockResult } from "../shared/messages";
 import {
   ACCOUNT_COLORS,
   AccountPublic,
@@ -1667,7 +1667,7 @@ export class VaultService {
   async importItems(
     accountKey: string,
     items: (ItemView & { folderName?: string; passkeysPlain?: Record<string, string>[] })[],
-  ): Promise<{ imported: number }> {
+  ): Promise<ImportResult> {
     const acc = this.account(accountKey);
     const keys = await this.ensureKeys(accountKey);
     const v = await this.ensureVault(accountKey);
@@ -1704,10 +1704,22 @@ export class VaultService {
       }
       ciphers.push(req);
     }
-    if (!ciphers.length) return { imported: 0 };
-    await this.api(acc).send("POST", "/ciphers/import", { ciphers, folders, folderRelationships: relations });
-    await this.sync(accountKey);
-    return { imported: ciphers.length };
+    if (!ciphers.length) return { status: "confirmed", imported: 0, synced: true };
+    try {
+      await this.api(acc).send("POST", "/ciphers/import", { ciphers, folders, folderRelationships: relations });
+    } catch (e) {
+      // A timeout, broken connection or server failure can occur after the write.
+      if (e instanceof HttpError && e.status >= 400 && e.status < 500 && e.status !== 408) {
+        return { status: "rejected", error: e.message };
+      }
+      return { status: "unclear" };
+    }
+    // A successful POST is final even if the following read fails.
+    const synced = await this.sync(accountKey).then(
+      () => true,
+      () => false,
+    );
+    return { status: "confirmed", imported: ciphers.length, synced };
   }
 
   // -------------------------------------------------------------------------------------------

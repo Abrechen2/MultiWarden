@@ -6,7 +6,7 @@ import { useApp } from "../app-state";
 import { Field, PasswordInput, Spinner, useToast } from "../components";
 import { Icon } from "../icons";
 import { IMPORT_FORMATS, ImportItem, ParsedImport, fromBitwardenDoc, parseImport } from "../import-formats";
-import { call } from "../rpc";
+import { call, RpcError } from "../rpc";
 import { TYPE_LABEL } from "../util";
 
 import { t, tk } from "../../shared/i18n";
@@ -324,6 +324,7 @@ export function ImportView() {
   const unlocked = app.accounts.filter((a) => a.status === "unlocked");
   const [accountKey, setAccountKey] = useState(unlocked[0]?.key ?? "");
   const [format, setFormat] = useState("auto");
+  const [pending, setPending] = useState<{ accountKey: string; imported?: number; synced: boolean } | null>(null);
   const [parsed, setParsed] = useState<ParsedImport | null>(null);
   const [fileName, setFileName] = useState("");
   const [filePw, setFilePw] = useState("");
@@ -345,7 +346,7 @@ export function ImportView() {
   };
 
   async function run() {
-    if (!parsed) return;
+    if (!parsed || busy || pending) return;
     setError("");
     setBusy(true);
     try {
@@ -357,8 +358,21 @@ export function ImportView() {
       if (folder.trim())
         items = items.map((i) => ({ ...i, folderName: i.folderName ? `${folder.trim()}/${i.folderName}` : folder.trim() }));
       if (!items.length) throw new Error(t("Die Datei enthält keine Einträge"));
-      const r = await call("importItems", { accountKey, items });
-      await app.reloadVault();
+      const r = await call("importItems", { accountKey, items }).catch((e) => {
+        if (e instanceof RpcError) throw e; // Local preparation failed before sending the import.
+        return { status: "unclear" } as const;
+      });
+      if (r.status === "rejected") return setError(t("Import abgelehnt. {reason}", { reason: r.error }));
+      setParsed(null);
+      setFilePw("");
+      textRef.current = "";
+      if (r.status === "unclear") return setPending({ accountKey, synced: false });
+      if (!r.synced) return setPending({ accountKey, imported: r.imported, synced: false });
+      try {
+        await app.reloadVault();
+      } catch {
+        return setPending({ accountKey, imported: r.imported, synced: true });
+      }
       toast.show(t("{n} Einträge importiert", { n: r.imported }));
       app.back();
     } catch (e: any) {
@@ -368,14 +382,61 @@ export function ImportView() {
     }
   }
 
+  async function refresh() {
+    if (!pending || busy) return;
+    setError("");
+    setBusy(true);
+    try {
+      if (!pending.synced) {
+        const result = await call("sync", { accountKey: pending.accountKey });
+        if (!result.ok) return setError(t("Die Ansicht konnte nicht aktualisiert werden."));
+        setPending({ ...pending, synced: true });
+      }
+      await app.reloadVault();
+      if (pending.imported !== undefined) toast.show(t("{n} Einträge importiert", { n: pending.imported }));
+      else toast.show(t("Importstatus unklar. Prüfe die Einträge im Tresor."), "error");
+      app.back();
+    } catch {
+      setError(t("Die Ansicht konnte nicht aktualisiert werden."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const header = (
+    <div class="topbar">
+      <button class="icon-btn back" onClick={app.back} aria-label={t("Zurück")}>
+        <Icon name="chevronLeft" size={20} />
+      </button>
+      <h1>{t("Einträge importieren")}</h1>
+    </div>
+  );
+
+  if (pending) {
+    return (
+      <>
+        {header}
+        <main>
+          <div class="banner warn" role="status">
+            {pending.imported !== undefined
+              ? t("Import abgeschlossen. Die Ansicht ist noch nicht aktualisiert.")
+              : t("Importstatus unklar. Lade die Ansicht neu und prüfe den Tresor, bevor du die Datei erneut importierst.")}
+          </div>
+          {error && <div class="banner error">{error}</div>}
+        </main>
+        <div class="footer-bar">
+          <button class="btn btn-primary" onClick={refresh} disabled={busy}>
+            {busy ? <Spinner /> : <Icon name="refresh" size={15} />}
+            {t("Ansicht neu laden")}
+          </button>
+        </div>
+      </>
+    );
+  }
+
   return (
     <>
-      <div class="topbar">
-        <button class="icon-btn back" onClick={app.back} aria-label={t("Zurück")}>
-          <Icon name="chevronLeft" size={20} />
-        </button>
-        <h1>{t("Einträge importieren")}</h1>
-      </div>
+      {header}
       <main>
         <div class="detail-card" style={{ padding: "12px 12px 2px" }}>
           <AccountSelect value={accountKey} onChange={setAccountKey} testid="import-account" />

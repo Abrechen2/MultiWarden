@@ -15,6 +15,9 @@ export interface UnlockResult {
   error?: string;
 }
 
+export type ImportResult =
+  { status: "confirmed"; imported: number; synced: boolean } | { status: "unclear" } | { status: "rejected"; error: string };
+
 export interface SaveItemRequest {
   accountKey: string;
   item: ItemView;
@@ -264,7 +267,7 @@ export interface Rpc {
     res: { data: string; fileName: string };
   };
   importDecrypt: { req: { accountKey: string; doc: any; password?: string }; res: { doc: any } };
-  importItems: { req: { accountKey: string; items: any[] }; res: { imported: number } };
+  importItems: { req: { accountKey: string; items: any[] }; res: ImportResult };
   generatorHistory: {
     req: Record<string, never>;
     res: {

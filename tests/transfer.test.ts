@@ -1,7 +1,9 @@
 // Offline popup tests. Run with tests/run-node.sh tests/transfer.test.ts and CHROMIUM_PATH.
+import { localData, resetStorage, sessionData } from "./chrome-stub";
+import { VaultService } from "../src/background/vault-service";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { after, before, test } from "node:test";
+import { after, before, test, TestContext } from "node:test";
 import { buildSync } from "esbuild";
 import { strFromU8, strToU8, unzipSync } from "fflate";
 import { Browser, chromium } from "playwright-core";
@@ -21,7 +23,7 @@ before(async () => {
 });
 after(() => browser.close());
 
-async function popup(rpc: (message: any) => Promise<unknown>, items: unknown[]) {
+async function popup(rpc: (message: any) => Promise<unknown>, items?: unknown[]) {
   const page = await browser.newPage({ locale: "de-DE" });
   page.setDefaultTimeout(4000);
   await page.route("https://transfer.test/**", (r) => r.fulfill({ contentType: "text/html", body: "<body></body>" }));
@@ -92,4 +94,122 @@ test("incomplete ZIP reports the missing count", async () => {
   const { files, message } = await exportZip([["Folder", ["ok", "missing", "missing"]]]);
   assert.deepEqual(Object.keys(files), ["attachments/Folder/ok"]);
   assert.match(message!, /2 Anhänge/);
+});
+
+// Exercise the real popup and VaultService with an in-memory account and scripted HTTP responses.
+async function importFile(
+  t: TestContext,
+  failure: "sync" | "view" | "offline" | "timeout" | "local" | "rejected" | "lostReply" | "gateway" | "none",
+) {
+  resetStorage();
+  localData.accounts = [{ key: "a", id: "user", urls: { api: "https://vault.test" }, accessToken: "test", accessTokenExp: 1e12 }];
+  sessionData["uk:a"] = serializeKey(generateCbcHmacKey());
+  const service = new VaultService(() => {});
+  await service.ready;
+  const calls: string[] = [];
+  let offline = failure === "sync";
+  t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    if (init.method === "POST" && url.endsWith("/ciphers/import")) {
+      calls.push("post");
+      if (failure === "offline") throw new Error("offline");
+      if (failure === "timeout") return new Response(null, { status: 408 });
+      if (failure === "rejected") return Response.json({ message: "Invalid input" }, { status: 400 });
+      if (failure === "gateway") return new Response(null, { status: 502 });
+      return new Response(null, { status: 204 });
+    }
+    if (!url.includes("/sync?")) throw new Error("Unexpected request");
+    calls.push("sync");
+    if (offline) throw new Error("offline");
+    return Response.json({ profile: {}, ciphers: [] });
+  });
+  const page = await popup(async ({ rpc, args }) => {
+    if (rpc === "importItems") {
+      if (failure === "local") return { ok: false, error: "Konto ist gesperrt" };
+      const data = await service.importItems(args.accountKey, args.items);
+      if (failure === "lostReply") return undefined;
+      return { ok: true, data };
+    }
+    if (rpc === "sync") {
+      const ok = await service.sync(args.accountKey).then(
+        () => true,
+        () => false,
+      );
+      return { ok: true, data: { ok, errors: {} } };
+    }
+    assert.equal(rpc, "getVault");
+    calls.push("view");
+    if (failure === "view" && calls.length === 3) return { ok: false, error: "offline" };
+    return { ok: true, data: await service.getVault() };
+  });
+  t.after(() => page.close());
+  await page.getByTestId("import-file").setInputFiles({
+    name: "notes.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(
+      JSON.stringify({
+        items: [
+          { type: 2, name: "First" },
+          { type: 2, name: "Second" },
+        ],
+      }),
+    ),
+  });
+  await page.getByTestId("import-run").click();
+  await page.locator(".banner, .toast").first().waitFor();
+  return { page, calls, reconnect: () => (offline = false) };
+}
+
+test("a confirmed import survives failed syncs and retry only refreshes the vault", async (t) => {
+  const { page, calls, reconnect } = await importFile(t, "sync");
+  assert.deepEqual(calls, ["post", "sync"]);
+  assert.match(await page.innerText("body"), /Import abgeschlossen/);
+  assert.equal(await page.getByTestId("import-run").count(), 0);
+  const retry = page.getByRole("button", { name: "Ansicht neu laden" });
+  await retry.click();
+  await page.locator(".banner.error").waitFor();
+  reconnect();
+  await retry.click();
+  await page.waitForSelector("body[data-back]");
+  assert.deepEqual(calls, ["post", "sync", "sync", "sync", "view"]);
+});
+
+test("a popup reload failure also keeps the confirmation", async (t) => {
+  const { page, calls } = await importFile(t, "view");
+  assert.match(await page.innerText("body"), /Import abgeschlossen/);
+  await page.getByRole("button", { name: "Ansicht neu laden" }).click();
+  await page.waitForSelector("body[data-back]");
+  assert.deepEqual(calls, ["post", "sync", "view", "view"]);
+});
+
+for (const failure of ["offline", "timeout", "gateway", "lostReply"] as const) {
+  test(`uncertain import (${failure}) offers only a refresh and never claims success`, async (t) => {
+    const { page, calls } = await importFile(t, failure);
+    assert.match(await page.innerText("body"), /Importstatus unklar/);
+    assert.equal(await page.getByTestId("import-run").count(), 0);
+    await page.getByRole("button", { name: "Ansicht neu laden" }).click();
+    await page.waitForSelector("body[data-back]");
+    assert.doesNotMatch(await page.innerText("body"), /Einträge importiert/);
+    assert.equal(calls.filter((c) => c === "post").length, 1);
+    assert.deepEqual(calls.slice(-2), ["sync", "view"]);
+  });
+}
+
+test("local preparation errors leave the form available without posting", async (t) => {
+  const { page, calls } = await importFile(t, "local");
+  assert.match(await page.innerText("body"), /Konto ist gesperrt/);
+  assert.equal(await page.getByTestId("import-run").isEnabled(), true);
+  assert.deepEqual(calls, []);
+});
+
+test("a rejected import preserves the form for correction", async (t) => {
+  const { page, calls } = await importFile(t, "rejected");
+  assert.match(await page.innerText("body"), /Import abgelehnt/);
+  assert.equal(await page.getByTestId("import-run").isEnabled(), true);
+  assert.deepEqual(calls, ["post"]);
+});
+
+test("normal import confirms the count after refreshing", async (t) => {
+  const { page, calls } = await importFile(t, "none");
+  assert.deepEqual(calls, ["post", "sync", "view"]);
+  assert.match(await page.innerText("body"), /2 Einträge importiert/);
 });
