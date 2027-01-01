@@ -238,5 +238,24 @@ const newI = login("new", { password: "pw2", pwDate: "2025-06-01T00:00:00Z" });
   check("undated history entry falls back to its own member's date", !r.outdated.has(v) && !r.removable.includes(v), r);
 }
 
+{
+  // the outdated entry holds 2FA backup codes in its notes (or TOTP, attachments, a passkey): never removed in bulk
+  const base = { password: "pw1", pwDate: "2024-09-01T00:00:00Z" };
+  const b = login("b1", { password: "pw2", pwDate: "2025-01-01T00:00:00Z", history: ["pw1"] });
+  for (const [what, a] of [
+    ["notes", { ...login("a1", base), notes: "backup codes" }],
+    ["totp", login("a1", { ...base, totp: "JBSWY3DPEHPK3PXP" })],
+    ["attachments", { ...login("a1", base), attachments: [{ id: "f", fileName: "codes.txt" }] }],
+    ["passkeys", (() => { const i = login("a1", base); i.login!.passkeys = 1; return i; })()],
+  ] as [string, ItemView][]) {
+    const r = assessGroup(group([a, b], false), none, fn);
+    check(`outdated entry with ${what}: not bulk-removable`, r.outdated.has(a) && r.removable.length === 0, r);
+  }
+  const c1 = { ...login("c1", { password: "pw" }), notes: "codes" } as ItemView;
+  const c2 = { ...login("c2", { password: "pw" }), notes: "codes" } as ItemView;
+  const r = assessGroup(group([c1, c2], true), none, fn);
+  check("identical copies with notes: none bulk-removable", r.removable.length === 0, r);
+}
+
 console.log(failed ? `${failed} FAILED` : "ALL PASSED");
 process.exit(failed ? 1 : 0);

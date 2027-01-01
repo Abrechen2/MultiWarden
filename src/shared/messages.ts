@@ -145,10 +145,32 @@ export interface NotificationData {
   defaultAccount?: string;
   folders: { accountKey: string; id: string; name: string }[];
   /** update: items that would get the new password */
-  targets: { accountKey: string; itemId: string; name: string; accountLabel: string; accountColor: string }[];
+  targets: NotificationTarget[];
+  /**
+   * update: the targets are only related to the page (same host on another port or scheme, same domain), not a
+   * match: the user picks one, and saving a new entry stays possible
+   */
+  related?: boolean;
+  /** the bar may offer "save as a new entry" (save prompts enabled, no change-password form) */
+  canSave?: boolean;
+  /** pre-filled text of "choose another entry…" */
+  searchHint?: string;
   /** confirmLogin: the item the question is about */
   confirmItem?: { name: string; accountLabel: string; accountColor: string };
   theme: "system" | "light" | "dark";
+}
+
+export interface NotificationTarget {
+  accountKey: string;
+  itemId: string;
+  name: string;
+  accountLabel: string;
+  accountColor: string;
+  username: string;
+  /** the entry's addresses already match the page */
+  matchesPage: boolean;
+  /** what stays untouched and is shown so the user recognizes the entry */
+  extras: ("notes" | "totp" | "attachments" | "passkeys")[];
 }
 
 export interface LoginCapture {
@@ -345,7 +367,11 @@ export interface Rpc {
   notifyCapture: { req: LoginCapture; res: { ok: true } };
   notifyData: { req: { token: string }; res: NotificationData };
   notifySave: { req: { token: string; accountKey: string; folderId?: string }; res: { ok: boolean; error?: string } };
-  notifyUpdate: { req: { token: string; targets: { accountKey: string; itemId: string }[] }; res: { ok: boolean; error?: string } };
+  notifyUpdate: {
+    req: { token: string; targets: { accountKey: string; itemId: string }[]; addUri?: boolean };
+    res: { ok: boolean; error?: string };
+  };
+  notifySearch: { req: { token: string; query: string }; res: { targets: NotificationTarget[] } };
   notifyNever: { req: { token: string }; res: { ok: true } };
   notifyClose: { req: { token: string }; res: { ok: true } };
   notifyOutcome: { req: { token: string; answer: "yes" | "no" | "never" }; res: { ok: true } };

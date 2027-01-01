@@ -1,7 +1,7 @@
 // "Login speichern?" bar (also "Hat die Anmeldung geklappt?"), rendered in an extension-origin iframe at the top right of the page.
 import { render } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import type { NotificationData } from "../shared/messages";
+import type { NotificationData, NotificationTarget } from "../shared/messages";
 import { Icon, Logo } from "../popup/icons";
 import "./notification.css";
 
@@ -19,11 +19,52 @@ function post(msg: any) {
   window.parent.postMessage({ mwNotify: token, ...msg }, "*");
 }
 
+const keyOf = (x: { accountKey: string; itemId: string }) => x.accountKey + "::" + x.itemId;
+const EXTRA_LABEL: Record<NotificationTarget["extras"][number], () => string> = {
+  notes: () => t("Notizen"),
+  totp: () => t("TOTP"),
+  attachments: () => t("Anhänge"),
+  passkeys: () => t("Passkey"),
+};
+
+/** one choosable entry: name, account, username and what it holds (stays untouched) */
+function TargetRow(p: { tx: NotificationTarget; checked: boolean; onPick: () => void }) {
+  const { tx } = p;
+  return (
+    <label class={"target-row" + (p.checked ? " on" : "")} data-testid="notify-target">
+      <input type="radio" name="target" checked={p.checked} onChange={p.onPick} />
+      <span class="dot" style={{ background: tx.accountColor }} />
+      <span class="grow tx">
+        <b>{tx.name}</b>
+        <small class="muted">
+          {tx.accountLabel}
+          {tx.username ? " · " + tx.username : ""}
+        </small>
+        {tx.extras.length > 0 && (
+          <small class="extras" title={t("Bleibt unverändert")}>
+            {tx.extras.map((e) => (
+              <span class="chip" key={e}>
+                {EXTRA_LABEL[e]()}
+              </span>
+            ))}
+          </small>
+        )}
+      </span>
+    </label>
+  );
+}
+
 function Bar() {
   const [d, setD] = useState<NotificationData | null>(null);
   const [account, setAccount] = useState("");
   const [folder, setFolder] = useState("");
-  const [target, setTarget] = useState("all");
+  const [target, setTarget] = useState("");
+  /** the user switched to "save as a new entry" or to "choose another entry…" */
+  const [mode, setMode] = useState<"auto" | "save" | "pick">("auto");
+  const [query, setQuery] = useState("");
+  const [found, setFound] = useState<NotificationTarget[]>([]);
+  const [picked, setPicked] = useState<NotificationTarget | null>(null);
+  const [addUri, setAddUri] = useState(true);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
@@ -38,6 +79,11 @@ function Bar() {
       if (acting.current) return;
       setD(data);
       setAccount((a) => (a && data.accounts.some((x) => x.key === a) ? a : (data.defaultAccount ?? data.accounts[0]?.key ?? "")));
+      // never "all" by default: the best entry is preselected, the user sees which one
+      setTarget((cur) =>
+        cur && (cur === "all" || data.targets.some((x) => keyOf(x) === cur)) ? cur : data.targets[0] ? keyOf(data.targets[0]) : "",
+      );
+      setQuery((q) => q || data.searchHint || "");
       if (data.kind === "none") post({ close: true });
     } catch {
       post({ close: true });
@@ -61,6 +107,18 @@ function Bar() {
   }, [root.current]);
 
   useEffect(() => setFolder(""), [account]);
+
+  useEffect(() => {
+    if (mode !== "pick") return;
+    const q = query.trim();
+    if (!q) return setFound([]);
+    const timer = setTimeout(() => {
+      rpc("notifySearch", { token, query: q })
+        .then((r: { targets: NotificationTarget[] }) => setFound(r.targets))
+        .catch(() => setFound([]));
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [mode, query]);
 
   if (!d) return <div ref={root} />;
 
@@ -93,12 +151,128 @@ function Bar() {
   const folders = d.folders.filter((f) => f.accountKey === account);
   const title = d.locked
     ? t("Login speichern?")
-    : d.kind === "update"
-      ? t("Passwort aktualisieren?")
+    : mode === "pick"
+      ? t("Welcher Eintrag bekommt das neue Passwort?")
+      : mode === "save"
+        ? t("Login speichern?")
+        : d.kind === "update" && d.related
+          ? t("Passwort in bestehendem Eintrag ändern?")
+          : d.kind === "update"
+            ? t("Passwort aktualisieren?")
       : d.kind === "confirmLogin"
         ? t("Hat die Anmeldung mit „{name}“ geklappt?", { name: d.confirmItem?.name ?? d.host })
         : t("Login speichern?");
   const answer = (a: "yes" | "no" | "never", msg: string) => act(() => rpc("notifyOutcome", { token, answer: a }), msg);
+
+  const updateUri = (show: boolean) =>
+    show && (
+      <label class="check">
+        <input type="checkbox" checked={addUri} onChange={(e) => setAddUri((e.target as HTMLInputElement).checked)} data-testid="notify-add-uri" />
+        {t("Adresse {host} zum Eintrag hinzufügen", { host: d.host })}
+      </label>
+    );
+
+  /** the proposed entries; the best one is preselected */
+  const updateView = () => {
+    const chosen = d.targets.find((x) => keyOf(x) === target);
+    const needsUri = target === "all" ? d.targets.some((x) => !x.matchesPage) : !!chosen && !chosen.matchesPage;
+    const chosenTargets =
+      target === "all"
+        ? d.targets.map((tx) => ({ accountKey: tx.accountKey, itemId: tx.itemId }))
+        : [{ accountKey: target.split("::")[0], itemId: target.split("::")[1] }];
+    return (
+      <>
+        <div class="targets">
+          {d.targets.map((tx) => (
+            <TargetRow key={keyOf(tx)} tx={tx} checked={target === keyOf(tx)} onPick={() => setTarget(keyOf(tx))} />
+          ))}
+          {d.targets.length > 1 && !d.related && (
+            <label class={"target-row" + (target === "all" ? " on" : "")}>
+              <input type="radio" name="target" checked={target === "all"} onChange={() => setTarget("all")} />
+              <span class="grow">
+                {t("Alle")} {d.targets.length} {t("Einträge")}
+              </span>
+            </label>
+          )}
+        </div>
+        {updateUri(needsUri)}
+        <div class="links">
+          <button class="link" onClick={() => setMode("pick")} data-testid="notify-pick">
+            {t("Anderen Eintrag wählen…")}
+          </button>
+          {d.canSave && (
+            <button class="link" onClick={() => setMode("save")} data-testid="notify-save-new">
+              {t("Als neuen Eintrag speichern")}
+            </button>
+          )}
+        </div>
+        <div class="row">
+          <button class="btn ghost" onClick={close}>
+            {t("Nicht jetzt")}
+          </button>
+          <span class="grow" />
+          <button
+            class="btn primary"
+            disabled={busy || !target}
+            data-testid="notify-update"
+            onClick={() =>
+              act(() => rpc("notifyUpdate", { token, targets: chosenTargets, addUri: needsUri && addUri }), t("Passwort aktualisiert"))
+            }
+          >
+            {t("Passwort ändern")}
+          </button>
+        </div>
+      </>
+    );
+  };
+
+  /** "choose another entry…": search over all unlocked accounts, pre-filled with the username */
+  const pickView = () => (
+    <>
+      <input
+        class="search"
+        type="search"
+        value={query}
+        autoFocus
+        placeholder={t("Name, Benutzer, Adresse oder Ordner")}
+        aria-label={t("Eintrag suchen")}
+        data-testid="notify-search"
+        onInput={(e) => setQuery((e.target as HTMLInputElement).value)}
+      />
+      <div class="targets">
+        {found.map((tx) => (
+          <TargetRow key={keyOf(tx)} tx={tx} checked={!!picked && keyOf(picked) === keyOf(tx)} onPick={() => setPicked(tx)} />
+        ))}
+        {query.trim() && !found.length && <div class="muted small">{t("Kein Eintrag gefunden")}</div>}
+      </div>
+      {updateUri(!!picked && !picked.matchesPage)}
+      <div class="row">
+        <button class="btn ghost" onClick={() => setMode("auto")}>
+          {t("Zurück")}
+        </button>
+        <span class="grow" />
+        <button
+          class="btn primary"
+          disabled={busy || !picked}
+          data-testid="notify-update"
+          onClick={() =>
+            picked &&
+            act(
+              () =>
+                rpc("notifyUpdate", {
+                  token,
+                  targets: [{ accountKey: picked.accountKey, itemId: picked.itemId }],
+                  addUri: addUri && !picked.matchesPage,
+                }),
+              t("Passwort aktualisiert"),
+            )
+          }
+        >
+          {t("Passwort ändern")}
+        </button>
+      </div>
+    </>
+  );
 
   return (
     <div ref={root} class="bar" role="dialog" aria-label={title}>
@@ -153,53 +327,10 @@ function Bar() {
                 </button>
               </div>
             </>
-          ) : d.kind === "update" ? (
-            <>
-              {d.targets.length > 1 && (
-                <select value={target} onChange={(e) => setTarget((e.target as HTMLSelectElement).value)} aria-label={t("Eintrag")}>
-                  <option value="all">
-                    {t("Alle")} {d.targets.length} {t("Einträge")}
-                  </option>
-                  {d.targets.map((tx) => (
-                    <option value={tx.accountKey + "::" + tx.itemId} key={tx.accountKey + tx.itemId}>
-                      {tx.name} · {tx.accountLabel}
-                    </option>
-                  ))}
-                </select>
-              )}
-              {d.targets.length === 1 && (
-                <div class="muted small target">
-                  <span class="dot" style={{ background: d.targets[0].accountColor }} />
-                  {d.targets[0].name} · {d.targets[0].accountLabel}
-                </div>
-              )}
-              <div class="row">
-                <button class="btn ghost" onClick={close}>
-                  {t("Nicht jetzt")}
-                </button>
-                <span class="grow" />
-                <button
-                  class="btn primary"
-                  disabled={busy}
-                  data-testid="notify-update"
-                  onClick={() =>
-                    act(
-                      () =>
-                        rpc("notifyUpdate", {
-                          token,
-                          targets:
-                            target === "all"
-                              ? d.targets.map((tx) => ({ accountKey: tx.accountKey, itemId: tx.itemId }))
-                              : [{ accountKey: target.split("::")[0], itemId: target.split("::")[1] }],
-                        }),
-                      t("Passwort aktualisiert"),
-                    )
-                  }
-                >
-                  {t("Aktualisieren")}
-                </button>
-              </div>
-            </>
+          ) : mode === "pick" ? (
+            pickView()
+          ) : d.kind === "update" && mode === "auto" ? (
+            updateView()
           ) : (
             <>
               <div class="selects">
@@ -228,15 +359,26 @@ function Bar() {
                   </select>
                 )}
               </div>
-              <div class="row">
-                <button
-                  class="btn ghost"
-                  disabled={busy}
-                  onClick={() => act(() => rpc("notifyNever", { token }), t("Für diese Website wird nicht mehr gefragt"))}
-                  data-testid="notify-never"
-                >
-                  {t("Nie für diese Website")}
+              <div class="links">
+                <button class="link" onClick={() => setMode("pick")} data-testid="notify-pick">
+                  {t("Stattdessen bestehenden Eintrag ändern…")}
                 </button>
+              </div>
+              <div class="row">
+                {mode === "save" ? (
+                  <button class="btn ghost" onClick={() => setMode("auto")}>
+                    {t("Zurück")}
+                  </button>
+                ) : (
+                  <button
+                    class="btn ghost"
+                    disabled={busy}
+                    onClick={() => act(() => rpc("notifyNever", { token }), t("Für diese Website wird nicht mehr gefragt"))}
+                    data-testid="notify-never"
+                  >
+                    {t("Nie für diese Website")}
+                  </button>
+                )}
                 <span class="grow" />
                 <button
                   class="btn primary"
@@ -246,7 +388,7 @@ function Bar() {
                     act(() => rpc("notifySave", { token, accountKey: account, folderId: folder || undefined }), t("Login gespeichert"))
                   }
                 >
-                  {t("Speichern")}
+                  {mode === "save" ? t("Neu speichern") : t("Speichern")}
                 </button>
               </div>
             </>

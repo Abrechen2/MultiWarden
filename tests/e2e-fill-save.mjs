@@ -64,7 +64,7 @@ await rpc("setSettings", { language: "de", theme: "light", promptSave: true, pro
 const A = (await rpc("getState")).accounts[0].key;
 
 const USER = "dev@geraet.test";
-const newLogin = async (name, password, uri) => {
+const newLogin = async (name, password, uri, username = USER, notes = "") => {
   const r = await rpcRaw("saveItem", {
     accountKey: A,
     isNew: true,
@@ -79,10 +79,10 @@ const newLogin = async (name, password, uri) => {
       viewPassword: true,
       collectionIds: [],
       fields: [],
-      notes: "",
+      notes,
       folderId: null,
       organizationId: null,
-      login: { username: USER, password, totp: "", uris: [{ uri, match: null }], passkeys: 0 },
+      login: { username, password, totp: "", uris: [{ uri, match: null }], passkeys: 0 },
     },
   });
   if (!r?.ok) throw new Error("saveItem " + name + ": " + r?.error);
@@ -133,6 +133,10 @@ async function submit(p) {
     const body = (await fr.textContent("body")) ?? "";
     check("bar names the filled entry", body.includes("Geraet richtig"), body);
     check("bar names none of the stale entries", !body.includes("Geraet alt"), body);
+    // the filled entry is stored for another address: adding the page address is ticked by default;
+    // untick it here, step 3 needs the entry to stay unmatched
+    check("address tick on for an entry stored elsewhere", await fr.isChecked('[data-testid="notify-add-uri"]'));
+    await fr.uncheck('[data-testid="notify-add-uri"]');
     await fr.click('[data-testid="notify-update"]');
     const pw = await waitFor(async () => ((await itemNamed("Geraet richtig"))?.login.password === "Neu-2" ? true : undefined), 10000);
     check("filled entry updated", !!pw);
@@ -171,6 +175,73 @@ async function submit(p) {
     check("entry now suggested for the page", m.itemIds.includes(`${A}::${right.id}`), JSON.stringify(m));
   }
   if (!pop.isClosed()) await pop.close();
+  await p.close();
+}
+
+// 4. no entry matches exactly, but one is stored for the same host on another port (same username):
+//    "change the password in the existing entry?", notes untouched, the page address added
+await newLogin("Relativ", "Rel-1", "http://localhost:8123", "rel@geraet.test", "Backup-Codes 1234");
+{
+  const { p } = await openSite();
+  await p.fill("#u", "rel@geraet.test");
+  await p.fill("#p", "Rel-2");
+  await submit(p);
+  const fr = await notifyFrame(p, 10000);
+  check("related: bar shown", !!fr);
+  if (fr) {
+    await fr.waitForSelector('[data-testid="notify-target"]', { timeout: 10000 });
+    await p.waitForTimeout(400);
+    await p.screenshot({ path: `${SHOTS}/fill-save-related-bar.png` });
+    const body = (await fr.textContent("body")) ?? "";
+    check("related: asks to change the existing entry", body.includes("Passwort in bestehendem Eintrag ändern?") && body.includes("Relativ"), body);
+    check("related: shows that the entry has notes", body.includes("Notizen"), body);
+    check("related: offers saving a new entry instead", (await fr.locator('[data-testid="notify-save-new"]').count()) === 1);
+    check("related: address tick on", await fr.isChecked('[data-testid="notify-add-uri"]'));
+    await fr.click('[data-testid="notify-update"]');
+    const it = await waitFor(async () => {
+      const x = await itemNamed("Relativ");
+      return x?.login.password === "Rel-2" ? x : undefined;
+    }, 10000);
+    check("related: entry updated", !!it);
+    check("related: notes untouched", it?.notes === "Backup-Codes 1234", it?.notes);
+    check("related: page address added", JSON.stringify(it?.login.uris.map((u) => u.uri)) === JSON.stringify(["http://localhost:8123", SITE]), JSON.stringify(it?.login.uris));
+    const all = (await rpc("getVault")).items.filter((i) => i.name === "Relativ" || i.name === "localhost");
+    check("related: no duplicate created", all.length === 1, all.map((i) => i.name).join());
+  }
+  await p.close();
+}
+
+// 5. the owner's case: the device got a host name, the entry has only its IP. Save bar → "update an existing
+//    entry instead…" → search pre-filled with the username → the entry gets the password and the address
+await newLogin("Dokumentenarchiv", "Archiv-1", "http://192.0.2.20", "archiv-admin", "2FA-Backup: 1111 2222");
+{
+  const { p } = await openSite();
+  await p.fill("#u", "archiv-admin");
+  await p.fill("#p", "Archiv-2");
+  await submit(p);
+  const fr = await notifyFrame(p, 10000);
+  check("search: save bar shown", !!fr);
+  if (fr) {
+    await fr.waitForSelector('[data-testid="notify-pick"]', { timeout: 10000 });
+    await fr.click('[data-testid="notify-pick"]');
+    check("search: pre-filled with the username", (await fr.inputValue('[data-testid="notify-search"]')) === "archiv-admin");
+    const row = fr.locator('[data-testid="notify-target"]', { hasText: "Dokumentenarchiv" });
+    await row.waitFor({ timeout: 10000 });
+    await row.click();
+    await p.waitForTimeout(300);
+    await p.screenshot({ path: `${SHOTS}/fill-save-search-bar.png` });
+    check("search: address tick on", await fr.isChecked('[data-testid="notify-add-uri"]'));
+    await fr.click('[data-testid="notify-update"]');
+    const it = await waitFor(async () => {
+      const x = await itemNamed("Dokumentenarchiv");
+      return x?.login.password === "Archiv-2" ? x : undefined;
+    }, 10000);
+    check("search: entry updated", !!it);
+    check("search: notes untouched", it?.notes === "2FA-Backup: 1111 2222", it?.notes);
+    check("search: old password in the history", it?.passwordHistory?.[0]?.password === "Archiv-1", JSON.stringify(it?.passwordHistory));
+    check("search: address added, IP kept", JSON.stringify(it?.login.uris.map((u) => u.uri)) === JSON.stringify(["http://192.0.2.20", SITE]), JSON.stringify(it?.login.uris));
+    check("search: no new entry", !(await rpc("getVault")).items.some((i) => i.name === "localhost" && !i.deletedDate));
+  }
   await p.close();
 }
 

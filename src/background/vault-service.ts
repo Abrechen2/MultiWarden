@@ -1392,7 +1392,12 @@ export class VaultService {
     accountKey: string,
     item: ItemView,
     isNew: boolean,
-    opts: { newPasskey?: PasskeyPlain; importPasskeys?: Record<string, string>[] } = {},
+    opts: {
+      newPasskey?: PasskeyPlain;
+      importPasskeys?: Record<string, string>[];
+      /** refuse when the stored entry changed since this revision (e.g. on another device) */
+      expectRevision?: string;
+    } = {},
   ): Promise<ItemView | undefined> {
     const acc = this.account(accountKey);
     const keys = await this.ensureKeys(accountKey);
@@ -1407,6 +1412,11 @@ export class VaultService {
       const merged = { ...original, folderId: item.folderId || null, favorite: !!item.favorite, ...(res && res.id ? res : {}) };
       return this.applyCipher(accountKey, merged);
     }
+    // a field that could not be decrypted holds the failure text: saving would store that text as the value
+    if (item.decryptError || hasDecryptFailure(item))
+      throw new Error(t("Der Eintrag konnte nicht vollständig entschlüsselt werden und wird deshalb nicht gespeichert."));
+    if (!isNew && opts.expectRevision && original?.revisionDate && original.revisionDate !== opts.expectRevision)
+      throw new Error(t("Der Eintrag wurde inzwischen geändert – bitte prüfen und erneut versuchen."));
     const body = await buildCipherRequest(item, original, keys, acc.id, opts);
     const oldPassword = isNew ? undefined : this.unlocked.get(accountKey)?.vault?.items.find((i) => i.id === item.id)?.login?.password;
     if (isNew) {

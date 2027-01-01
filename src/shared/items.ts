@@ -39,6 +39,18 @@ export function withSiteUri(item: ItemView, pageUrl: string): ItemView {
   return { ...item, login: { ...item.login, uris: [...uris, { uri: origin, match: null }] } };
 }
 
+/** Parts of an item that only it may hold and that must never be lost by accident (2FA backup codes in notes …). */
+export type ValuablePart = "notes" | "totp" | "attachments" | "passkeys";
+
+export function valuableParts(item: ItemView): ValuablePart[] {
+  const out: ValuablePart[] = [];
+  if ((item.notes ?? "").trim()) out.push("notes");
+  if ((item.login?.totp ?? "").trim()) out.push("totp");
+  if (item.attachments?.length) out.push("attachments");
+  if ((item.login?.passkeys ?? 0) > 0 || (item.login?.fido2?.length ?? 0) > 0) out.push("passkeys");
+  return out;
+}
+
 /** Whether an item may be copied into the personal vault of `targetKey`: another account always, the own account only for organization items. */
 export function canCopyInto(item: Pick<ItemView, "accountKey" | "organizationId">, targetKey: string): boolean {
   return targetKey !== item.accountKey || !!item.organizationId;

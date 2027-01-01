@@ -38,7 +38,7 @@ bash tests/run-node.sh tests/crypto.test.ts
 
 The same works for `policies`, `hardening`, `autofill-hardening`, `clickjacking`, `copy-item`, `move-item`,
 `move-item-org`, `duplicates-compare`, `dup-evidence`, `cleanup`, `uri-match`, `folder-defaults`,
-`notify-filled`, `notify-outcome`, `login-attempt` and `login-outcomes`.
+`notify-filled`, `notify-existing`, `notify-outcome`, `login-attempt` and `login-outcomes`.
 
 Two tests drive a real Chromium without servers: `content-dom` (form detection, visibility, filling) and
 `confirm-dialog`. Set `CHROMIUM_PATH` to a Chromium binary (or run `npx playwright-core install chromium`):
@@ -84,7 +84,7 @@ the test data.
 | `tools` | Send (crypto, create, edit, receive incl. files), Send links, duplicate check, password strength, domain/subdomain matching |
 | `compat` | Passkeys, export/import, fingerprint and Send cross-checked with the official CLI |
 | `e2e`, `e2e-autofill`, `e2e-fill` | Filters, search and filling (popup, inline menu, iframes, context menu, shortcuts, Basic auth) |
-| `e2e-fill-save` | Save and update bar after a fill, "Fill and save" for logins that do not match the page |
+| `e2e-fill-save` | Save and update bar after a fill, related entries, "choose another entry", "Fill and save" for logins that do not match the page |
 | `e2e-ui` | Languages, themes, layout, quick copy, menus, filters, color picker, sidebar, phishing warning, license info |
 | `e2e-toolbox` | Tools tab (duplicates, password report, Send, receive), passkey filter and details, "Fill on" with real subdomains |
 | `e2e-cleanup` | Duplicates across accounts, login outcome question, bulk cleanup, Cleanup tab, move to personal vault |

@@ -1,5 +1,6 @@
 // Evidence and a cautious recommendation for a duplicate group (pure: no I/O, no secrets leave this module).
 import { compareGroup, DuplicateGroup } from "./duplicates";
+import { valuableParts } from "./items";
 import { CipherType, ItemView, OutcomeRecord } from "./types";
 
 /** Same shape as the `usageEvidence` RPC result; keyed by accountKey, then item id. */
@@ -35,7 +36,8 @@ export interface GroupAssessment {
   keep: ItemView[];
   /**
    * strong-evidence removals only: identical copies, whole variants outdated by history, and variants outdated
-   * by a failure when another variant has a newer success; never read-only entries
+   * by a failure when another variant has a newer success; never read-only entries, and never entries with notes,
+   * TOTP, attachments or passkeys (they are removed one by one, on purpose)
    */
   removable: ItemView[];
   /** field keys (see FieldDiff.key) that `removed` has and that differ from (or are empty in) every entry that stays */
@@ -219,5 +221,7 @@ export function assessGroup(group: DuplicateGroup, ev: Evidence, folderName: (i:
     return [...perKeep[0]].filter((key) => perKeep.every((s) => s.has(key)));
   };
 
+  // notes (2FA backup codes …), TOTP, attachments and passkeys are never lost by a bulk action
+  removable = removable.filter((i) => !valuableParts(i).length);
   return { evidence, recommended, unclear, outdated, keep, removable, uniqueFieldsOf };
 }

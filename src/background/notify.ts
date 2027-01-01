@@ -2,9 +2,9 @@
 // Also observes whether a submitted login that equals a stored item worked (login outcome tracking) and,
 // only for entries that conflict with another one, asks "Hat die Anmeldung geklappt?".
 import { findDuplicates, sameSharedItem } from "../shared/duplicates";
-import { newLoginItem } from "../shared/items";
-import type { LoginCapture, NotificationData } from "../shared/messages";
-import { baseDomain, isBlockedUrl } from "../shared/uri";
+import { newLoginItem, valuableParts, withSiteUri } from "../shared/items";
+import type { LoginCapture, NotificationData, NotificationTarget } from "../shared/messages";
+import { baseDomain, hostnameOf, isBlockedUrl, isPortScopedHost } from "../shared/uri";
 import { CipherType, ItemView } from "../shared/types";
 import { forgetFill, recentFill } from "./filled";
 import { ATTEMPT_TTL, classifyOutcome, type Attempt, type PageState } from "./login-attempt";
@@ -26,7 +26,15 @@ interface Pending {
   created: number;
   shown: boolean;
   navigating?: boolean;
+  /** entries the user found with "choose another entry…": they may be updated too ("accountKey/itemId") */
+  offered?: string[];
 }
+
+/** at most this many entries in the search of the bar */
+const SEARCH_LIMIT = 8;
+/** at most this many related entries offered */
+const RELATED_LIMIT = 5;
+const itemKey = (accountKey: string, itemId: string) => accountKey + "/" + itemId;
 
 /**
  * A login submission whose username + password equal stored items. Holds no password: only the items,
@@ -468,17 +476,25 @@ export class NotificationService {
       return base;
     }
     const items = await this.matching(p.url);
+    const matchIds = new Set(items.map((i) => itemKey(i.accountKey, i.id)));
+    const target = (i: ItemView): NotificationTarget => this.target(i, matchIds);
+    base.searchHint = p.username || p.host;
+    base.canSave = s.promptSave && !p.currentPassword;
+    const offer = async (list: ItemView[], related = false): Promise<NotificationData> => {
+      base.kind = "update";
+      base.related = related;
+      base.targets = list.map(target);
+      if (base.canSave) await this.saveChoices(base, items, unlocked);
+      return base;
+    };
     // filled shortly before: that entry decides, not every login of the page with this username
     const filled = await this.filledItem(p.tabId, p.url, p.username);
     if (filled) {
       // a change-password form must carry the filled entry's password as the old one
       const own = !p.currentPassword || filled.login!.password === p.currentPassword;
       if (!own || filled.login!.password === p.password || !s.promptUpdate || !filled.edit) return base;
-      const a = pub.find((x) => x.key === filled.accountKey);
-      if (!a) return base;
-      base.kind = "update";
-      base.targets = [{ accountKey: filled.accountKey, itemId: filled.id, name: filled.name, accountLabel: a.label, accountColor: a.color }];
-      return base;
+      if (!pub.some((x) => x.key === filled.accountKey)) return base;
+      return offer([filled]);
     }
     const sameUser = (i: ItemView) => (i.login?.username ?? "").trim().toLowerCase() === p.username.toLowerCase();
     let candidates = items.filter(sameUser);
@@ -492,20 +508,73 @@ export class NotificationService {
       if (!s.promptUpdate) return base;
       const editable = candidates.filter((i) => i.edit);
       if (!editable.length) return base;
-      base.kind = "update";
-      base.targets = editable.map((i) => {
-        const a = pub.find((x) => x.key === i.accountKey)!;
-        return { accountKey: i.accountKey, itemId: i.id, name: i.name, accountLabel: a.label, accountColor: a.color };
-      });
-      return base;
+      return offer(editable);
     }
-    if (!s.promptSave || p.currentPassword) return base;
+    if (p.currentPassword) return base;
+    // no entry matches exactly: entries of the same host (other port or scheme) or domain come first, so that an
+    // existing entry with its notes gets the new password instead of a duplicate
+    const related = s.promptUpdate ? await this.related(p, matchIds) : [];
+    if (related.some((i) => i.login?.password === p.password)) return base; // stored under another address
+    const editableRelated = related.filter((i) => i.edit);
+    if (editableRelated.length) return offer(editableRelated, true);
+    if (!s.promptSave) return base;
     base.kind = "save";
+    await this.saveChoices(base, items, unlocked);
+    return base;
+  }
+
+  /** what the bar shows of an entry */
+  private target(i: ItemView, matchIds: Set<string>): NotificationTarget {
+    const a = this.svc.publicAccounts().find((x) => x.key === i.accountKey);
+    return {
+      accountKey: i.accountKey,
+      itemId: i.id,
+      name: i.name,
+      accountLabel: a?.label ?? "",
+      accountColor: a?.color ?? "",
+      username: i.login?.username ?? "",
+      matchesPage: matchIds.has(itemKey(i.accountKey, i.id)),
+      extras: valuableParts(i),
+    };
+  }
+
+  /** folders and the default account for saving a new entry */
+  private async saveChoices(base: NotificationData, items: ItemView[], unlocked: { key: string }[]) {
     const vault = await this.svc.getVault();
     base.folders = vault.folders.map((f) => ({ accountKey: f.accountKey, id: f.id, name: f.name }));
     // default: the account that already has logins for this site, else the first one
     base.defaultAccount = items[0]?.accountKey ?? unlocked[0]?.key;
-    return base;
+  }
+
+  /**
+   * The same account under another address: logins that do not match the page but are stored for the same host on
+   * another port or scheme, or for the same registrable domain. Another username is another account (a second
+   * login on the same site), so it is never related; an empty username on either side may be.
+   */
+  private async related(p: Pending, matchIds: Set<string>): Promise<ItemView[]> {
+    const host = hostnameOf(p.url);
+    if (!host) return [];
+    const domain = isPortScopedHost(host) ? null : baseDomain(p.url);
+    const user = p.username.trim().toLowerCase();
+    const scored: { item: ItemView; score: number }[] = [];
+    for (const i of (await this.svc.getVault()).items) {
+      if (i.type !== CipherType.Login || !i.login || i.deletedDate || i.archivedDate) continue;
+      if (matchIds.has(itemKey(i.accountKey, i.id))) continue;
+      const itemUser = (i.login.username ?? "").trim().toLowerCase();
+      if (user && itemUser && itemUser !== user) continue;
+      let best = 0;
+      for (const u of i.login.uris) {
+        const h = hostnameOf(u.uri);
+        if (!h) continue;
+        if (h === host) best = Math.max(best, 2);
+        else if (domain && baseDomain(u.uri) === domain) best = Math.max(best, 1);
+      }
+      if (!best) continue;
+      const sameUser = !!user && itemUser === user;
+      scored.push({ item: i, score: best * 2 + (sameUser ? 1 : 0) });
+    }
+    scored.sort((a, b) => b.score - a.score || a.item.name.localeCompare(b.item.name, "de"));
+    return scored.slice(0, RELATED_LIMIT).map((x) => x.item);
   }
 
   // -------------------------------------------------------------------------------------------
@@ -557,29 +626,66 @@ export class NotificationService {
     return { ok: true };
   }
 
-  async update(token: string, targets: { accountKey: string; itemId: string }[]): Promise<{ ok: boolean; error?: string }> {
+  async update(token: string, targets: { accountKey: string; itemId: string }[], addUri = false): Promise<{ ok: boolean; error?: string }> {
     const p = await this.byToken(token);
     if (!p) return { ok: false, error: t("Die Anfrage ist abgelaufen") };
     const d = await this.data(p);
-    const allowed = d.targets.filter((tx) => targets.some((x) => x.accountKey === tx.accountKey && x.itemId === tx.itemId));
-    if (!allowed.length) return { ok: false, error: t("Kein passender Eintrag") };
-    for (const tx of allowed) {
+    const cur = (await this.byToken(token)) ?? p;
+    const offered = new Set([...d.targets.map((x) => itemKey(x.accountKey, x.itemId)), ...(cur.offered ?? [])]);
+    const wanted = targets.filter((x) => x && typeof x.accountKey === "string" && typeof x.itemId === "string");
+    // related or searched entries: exactly one, chosen by the user
+    const onlyExact = wanted.every((x) => d.targets.some((y) => y.accountKey === x.accountKey && y.itemId === x.itemId));
+    if ((d.related || !onlyExact) && wanted.length !== 1) return { ok: false, error: t("Bitte genau einen Eintrag wählen") };
+    if (!wanted.length || !wanted.every((x) => offered.has(itemKey(x.accountKey, x.itemId))))
+      return { ok: false, error: t("Kein passender Eintrag") };
+    for (const tx of wanted) {
       const it = await this.svc.findItem(tx.accountKey, tx.itemId);
-      if (!it?.login) continue;
-      const updated: ItemView = structuredClone(it);
+      if (!it?.login || it.deletedDate || !it.edit) return { ok: false, error: t("Kein passender Eintrag") };
+      let updated: ItemView = structuredClone(it);
       const old = it.login.password;
       updated.login!.password = p.password;
       updated.login!.passwordRevisionDate = new Date().toISOString();
       if (old)
         updated.passwordHistory = [{ password: old, lastUsedDate: new Date().toISOString() }, ...(it.passwordHistory ?? [])].slice(0, 5);
+      if (addUri) updated = withSiteUri(updated, p.url);
       try {
-        await this.svc.saveItem(tx.accountKey, updated, false);
+        // the copy must be the server's latest state, or changes made elsewhere (notes …) would be overwritten
+        await this.svc.saveItem(tx.accountKey, updated, false, { expectRevision: it.revisionDate });
       } catch (e: any) {
         return { ok: false, error: e?.message ?? String(e) };
       }
     }
     await this.drop(p);
     return { ok: true };
+  }
+
+  /** "Choose another entry…": editable logins of the unlocked accounts whose name, username, address or folder contains the text. */
+  async search(token: string, query: string): Promise<{ targets: NotificationTarget[] }> {
+    const p = await this.byToken(token);
+    const q = typeof query === "string" ? query.trim().toLowerCase() : "";
+    if (!p || !q) return { targets: [] };
+    const unlocked = new Set(
+      this.svc
+        .publicAccounts()
+        .filter((a) => a.status === "unlocked")
+        .map((a) => a.key),
+    );
+    const vault = await this.svc.getVault();
+    const folderName = new Map(vault.folders.map((f) => [itemKey(f.accountKey, f.id), f.name.toLowerCase()]));
+    const hit = (i: ItemView) =>
+      i.name.toLowerCase().includes(q) ||
+      (i.login?.username ?? "").toLowerCase().includes(q) ||
+      !!i.login?.uris.some((u) => u.uri.toLowerCase().includes(q)) ||
+      (!!i.folderId && (folderName.get(itemKey(i.accountKey, i.folderId)) ?? "").includes(q));
+    const list = vault.items
+      .filter((i) => i.type === CipherType.Login && i.login && !i.deletedDate && i.edit && unlocked.has(i.accountKey) && hit(i))
+      .sort((a, b) => a.name.localeCompare(b.name, "de"))
+      .slice(0, SEARCH_LIMIT);
+    // only entries the user was shown may be updated
+    const offered = [...new Set([...(p.offered ?? []), ...list.map((i) => itemKey(i.accountKey, i.id))])];
+    await this.put({ ...p, offered });
+    const matchIds = new Set((await this.matching(p.url)).map((i) => itemKey(i.accountKey, i.id)));
+    return { targets: list.map((i) => this.target(i, matchIds)) };
   }
 
   async never(token: string) {

@@ -799,7 +799,10 @@ const handlers: Record<string, Handler> = {
   },
   async notifyUpdate(args) {
     await svc.touch();
-    return notifications.update(args.token, Array.isArray(args.targets) ? args.targets : []);
+    return notifications.update(args.token, Array.isArray(args.targets) ? args.targets : [], args.addUri === true);
+  },
+  async notifySearch(args) {
+    return notifications.search(args.token, args.query);
   },
   async notifyNever(args) {
     await notifications.never(args.token);
