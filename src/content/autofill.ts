@@ -16,6 +16,7 @@ import {
 } from "./fields";
 import { collect, fill, FillGuard, findPairs, opidOf } from "./fill";
 import { filterFactor, Intent, intentAllows, MIN_MENU_OPACITY } from "./guard";
+import { ARMING_DELAY_MS } from "../inline-menu/arming";
 
 declare global {
   // eslint-disable-next-line no-var
@@ -390,7 +391,34 @@ const BAR_STYLE = {
   height: "0",
 };
 
+/** since when the bar has been on screen without a break and without moving (0: not now) */
+let barVisibleSince = 0;
+let barPos = { left: 0, top: 0 };
+let barLoop = 0;
+
+/**
+ * Watches the bar every frame while it is open. A page could hide it and show it again only when the click
+ * focuses the frame, or slide it under the cursor: both restart the visible time, which must reach the
+ * arming delay before the background may save.
+ */
+function watchBarFrames() {
+  const tick = () => {
+    const host = barHost;
+    if (!host) return;
+    const r = host.getBoundingClientRect();
+    const moved = Math.abs(r.left - barPos.left) > 2 || Math.abs(r.top - barPos.top) > 2;
+    barPos = { left: r.left, top: r.top };
+    const ok = !moved && barHeight > 0 && hostRendered(host, { width: host.offsetWidth, height: barHeight });
+    if (!ok) barVisibleSince = 0;
+    else if (!barVisibleSince) barVisibleSince = performance.now();
+    barLoop = requestAnimationFrame(tick);
+  };
+  barLoop = requestAnimationFrame(tick);
+}
+
 function closeBar() {
+  cancelAnimationFrame(barLoop);
+  barVisibleSince = 0;
   barWatch?.disconnect();
   barWatch = null;
   barHost?.remove();
@@ -419,6 +447,8 @@ function showBar(token: string) {
   barHost = host;
   barFrame = frame;
   (document.body ?? document.documentElement).appendChild(host);
+  barPos = { left: 0, top: 0 };
+  watchBarFrames();
   barWatch = watchAttributes(host, () => {
     if (++barRestores > MAX_BAR_RESTORES) return closeBar();
     for (const a of Array.from(host.attributes)) if (a.name !== "style") host.removeAttribute(a.name);
@@ -428,11 +458,14 @@ function showBar(token: string) {
 }
 
 /**
- * The save bar is on screen and uncovered. The background asks before it saves or updates anything,
- * so a page cannot let the user click a bar it hides or paints over (Firefox has no IntersectionObserver v2).
+ * The save bar is on screen and uncovered, and has been so without moving for the arming delay. The
+ * background asks before it saves or updates anything, so a page cannot let the user click a bar it hides
+ * or paints over (Firefox has no IntersectionObserver v2). Overlays with `pointer-events: none` stay
+ * invisible to this check, as for the inline menu.
  */
 function barRendered(token: string): boolean {
-  return !!barHost && token === barToken && barHeight > 0 && hostRendered(barHost, { width: barHost.offsetWidth, height: barHeight });
+  if (!barHost || token !== barToken || !barVisibleSince || performance.now() - barVisibleSince < ARMING_DELAY_MS) return false;
+  return hostRendered(barHost, { width: barHost.offsetWidth, height: barHeight });
 }
 
 function candidateField(t: EventTarget | null): { el: HTMLInputElement; kind: MenuKind } | null {

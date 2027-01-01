@@ -267,7 +267,8 @@ await newLogin("Dokumentenarchiv", "Archiv-1", "http://192.0.2.20", "archiv-admi
   check("covered: save bar shown", !!fr);
   if (fr) {
     await fr.waitForSelector('[data-testid="notify-save"]', { timeout: 10000 });
-    await p.waitForTimeout(300);
+    // the bar counts only after it has been on screen for the arming delay
+    await p.waitForTimeout(700);
     const token = decodeURIComponent(new URL(fr.url()).hash.slice(1));
     const ask = () => sw.evaluate(([id, tok]) => chrome.tabs.sendMessage(id, { cmd: "barRendered", token: tok }, { frameId: 0 }), [tabId, token]);
     check("covered: visible bar reported as rendered", (await ask())?.rendered === true);
@@ -277,10 +278,18 @@ await newLogin("Dokumentenarchiv", "Archiv-1", "http://192.0.2.20", "archiv-admi
     await p.evaluate(() => {
       document.documentElement.style.opacity = "";
       const d = document.createElement("div");
+      d.id = "cover";
       d.style.cssText = "position:fixed;inset:0;z-index:2147483647;background:#fff";
       document.body.appendChild(d);
     });
+    await p.waitForTimeout(200);
     check("covered: bar under another element not rendered", (await ask())?.rendered === false);
+    // uncovered only at the moment of the click: not yet visible long enough
+    await p.evaluate(() => document.getElementById("cover").remove());
+    await p.waitForTimeout(50);
+    check("covered: shown again just now, not confirmed", (await ask())?.rendered === false);
+    await p.waitForTimeout(700);
+    check("covered: visible long enough again, confirmed", (await ask())?.rendered === true);
   }
   await p.close();
 }
