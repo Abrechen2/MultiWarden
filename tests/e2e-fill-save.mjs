@@ -290,6 +290,22 @@ await newLogin("Dokumentenarchiv", "Archiv-1", "http://192.0.2.20", "archiv-admi
     check("covered: shown again just now, not confirmed", (await ask())?.rendered === false);
     await p.waitForTimeout(700);
     check("covered: visible long enough again, confirmed", (await ask())?.rendered === true);
+    // slid away slowly (1 px per frame stays under any per-frame tolerance): the period restarts
+    await p.evaluate(
+      () =>
+        new Promise((done) => {
+          // the root moves (the bar's own styles are guarded and would close it)
+          let n = 0;
+          const step = () => {
+            document.documentElement.style.setProperty("translate", `${-++n}px 0`);
+            if (n < 20) requestAnimationFrame(step);
+            else done();
+          };
+          requestAnimationFrame(step);
+        }),
+    );
+    check("covered: slowly moved bar not confirmed", (await ask())?.rendered === false);
+    check("covered: bar still open after the drift", (await p.locator("mw-notification").count()) === 1);
   }
   await p.close();
 }

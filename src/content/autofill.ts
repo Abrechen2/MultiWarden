@@ -393,31 +393,54 @@ const BAR_STYLE = {
 
 /** since when the bar has been on screen without a break and without moving (0: not now) */
 let barVisibleSince = 0;
-let barPos = { left: 0, top: 0 };
+/** where the bar was when that period began; any total displacement from it restarts the period */
+let barAnchor = { left: 0, top: 0 };
+let barLastSample = 0;
 let barLoop = 0;
+let barChannel: MessageChannel | null = null;
+/** longest gap between two samples that still counts as "watched without a break" */
+const BAR_SAMPLE_GAP_MS = 250;
+
+function sampleBar() {
+  const host = barHost;
+  if (!host) return;
+  const now = performance.now();
+  const r = host.getBoundingClientRect();
+  const gap = now - barLastSample > BAR_SAMPLE_GAP_MS;
+  barLastSample = now;
+  const ok = barHeight > 0 && hostRendered(host, { width: host.offsetWidth, height: barHeight });
+  const moved = Math.abs(r.left - barAnchor.left) > 2 || Math.abs(r.top - barAnchor.top) > 2;
+  if (!ok || gap) barVisibleSince = 0;
+  else if (!barVisibleSince || moved) {
+    barVisibleSince = now;
+    barAnchor = { left: r.left, top: r.top };
+  }
+}
 
 /**
- * Watches the bar every frame while it is open. A page could hide it and show it again only when the click
- * focuses the frame, or slide it under the cursor: both restart the visible time, which must reach the
- * arming delay before the background may save.
+ * Watches the bar every frame while it is open: once in the frame callback and once more after the frame
+ * was painted (a page could hide it between the two). A page could hide it and show it again only when the
+ * click focuses the frame, or slide it under the cursor: both restart the visible time, which must reach
+ * the arming delay before the background may save.
  */
 function watchBarFrames() {
+  const ch = new MessageChannel();
+  barChannel = ch;
+  ch.port1.onmessage = sampleBar;
   const tick = () => {
-    const host = barHost;
-    if (!host) return;
-    const r = host.getBoundingClientRect();
-    const moved = Math.abs(r.left - barPos.left) > 2 || Math.abs(r.top - barPos.top) > 2;
-    barPos = { left: r.left, top: r.top };
-    const ok = !moved && barHeight > 0 && hostRendered(host, { width: host.offsetWidth, height: barHeight });
-    if (!ok) barVisibleSince = 0;
-    else if (!barVisibleSince) barVisibleSince = performance.now();
+    if (!barHost) return;
+    sampleBar();
+    ch.port2.postMessage(0);
     barLoop = requestAnimationFrame(tick);
   };
+  barLastSample = performance.now();
   barLoop = requestAnimationFrame(tick);
 }
 
 function closeBar() {
   cancelAnimationFrame(barLoop);
+  barChannel?.port1.close();
+  barChannel = null;
   barVisibleSince = 0;
   barWatch?.disconnect();
   barWatch = null;
@@ -447,7 +470,6 @@ function showBar(token: string) {
   barHost = host;
   barFrame = frame;
   (document.body ?? document.documentElement).appendChild(host);
-  barPos = { left: 0, top: 0 };
   watchBarFrames();
   barWatch = watchAttributes(host, () => {
     if (++barRestores > MAX_BAR_RESTORES) return closeBar();
@@ -464,8 +486,10 @@ function showBar(token: string) {
  * invisible to this check, as for the inline menu.
  */
 function barRendered(token: string): boolean {
-  if (!barHost || token !== barToken || !barVisibleSince || performance.now() - barVisibleSince < ARMING_DELAY_MS) return false;
-  return hostRendered(barHost, { width: barHost.offsetWidth, height: barHeight });
+  const now = performance.now();
+  if (!barHost || token !== barToken || !barVisibleSince || now - barVisibleSince < ARMING_DELAY_MS) return false;
+  if (now - barLastSample > BAR_SAMPLE_GAP_MS) return false;
+  return hostRendered(barHost, { width: barHost.offsetWidth, height: barHeight }, barAnchor);
 }
 
 function candidateField(t: EventTarget | null): { el: HTMLInputElement; kind: MenuKind } | null {
