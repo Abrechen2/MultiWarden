@@ -169,6 +169,10 @@ export interface NotificationTarget {
   username: string;
   /** the entry's addresses already match the page */
   matchesPage: boolean;
+  /** the page address may be added (not yet matching, and no http address added to an https-only entry) */
+  canAddUri: boolean;
+  /** the entry already has the submitted password: only the address would be added */
+  samePassword: boolean;
   /** what stays untouched and is shown so the user recognizes the entry */
   extras: ("notes" | "totp" | "attachments" | "passkeys")[];
 }

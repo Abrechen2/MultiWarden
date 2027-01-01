@@ -174,8 +174,20 @@ function markFailures<T>(v: T): T {
   return v;
 }
 
+/** Whether any string in `v` is the internal failure marker. */
+function hasFailure(v: unknown): boolean {
+  if (typeof v === "string") return v === DEC_FAIL;
+  if (Array.isArray(v)) return v.some(hasFailure);
+  return !!v && typeof v === "object" && Object.values(v).some(hasFailure);
+}
+
 export async function decryptCipher(accountKey: string, c: any, keys: AccountKeys): Promise<ItemView> {
-  return markFailures(await decryptCipherRaw(accountKey, c, keys));
+  const raw = await decryptCipherRaw(accountKey, c, keys);
+  // flagged before the marker becomes a translated text, so a later language switch cannot hide it
+  const failed = hasFailure(raw) || raw.failedFields === true;
+  const view = markFailures(raw);
+  if (failed) view.failedFields = true;
+  return view;
 }
 
 async function decryptCipherRaw(accountKey: string, c: any, keys: AccountKeys): Promise<ItemView> {
@@ -222,8 +234,13 @@ async function decryptCipherRaw(accountKey: string, c: any, keys: AccountKeys): 
       const uris: LoginUriView[] = [];
       for (const u of l.uris ?? []) {
         const uri = await dec(u.uri, key);
+        // a dropped address would be lost on the next save: flag the item
+        if (uri === DEC_FAIL) base.failedFields = true;
         if (!uri || uri === DEC_FAIL) continue;
-        if (c.key && !(await uriChecksumValid(uri, u.uriChecksum, key))) continue; // tamper protection (as official client)
+        if (c.key && !(await uriChecksumValid(uri, u.uriChecksum, key))) {
+          base.failedFields = true;
+          continue; // tamper protection (as official client)
+        }
         uris.push({ uri, match: u.match ?? null });
       }
       base.login = {

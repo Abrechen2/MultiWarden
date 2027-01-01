@@ -217,6 +217,7 @@ const notifyFrame = (site) => waitFor(async () => site.frames().find((f) => f.ur
   await site.waitForTimeout(400);
   await shot(site, "f06-save-login-bar");
   await fr.selectOption('[data-testid="notify-account"]', B);
+  await fr.waitForTimeout(700); // arming delay of the bar
   await fr.click('[data-testid="notify-save"]');
   await fr.waitForSelector("text=Login gespeichert", { timeout: 10000 });
   let v = await rpc("getVault");
@@ -232,6 +233,7 @@ const notifyFrame = (site) => waitFor(async () => site.frames().find((f) => f.ur
   await fr?.waitForSelector('[data-testid="notify-update"]', { timeout: 10000 });
   await site.waitForTimeout(400);
   await shot(site, "f07-update-password-bar");
+  await fr.waitForTimeout(700); // arming delay of the bar
   await fr.click('[data-testid="notify-update"]');
   await fr.waitForSelector("text=Passwort aktualisiert", { timeout: 10000 });
   v = await rpc("getVault");

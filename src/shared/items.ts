@@ -1,4 +1,4 @@
-import { CipherType, ItemView } from "./types";
+import { CipherType, ItemView, UriMatch } from "./types";
 
 /** Skeleton of a new login item (used by the save-login prompt and for new passkeys). */
 export function newLoginItem(
@@ -32,11 +32,11 @@ export function newLoginItem(
 }
 
 /** "Ausfüllen und speichern": a copy of the login with the page's origin as an additional website (once). */
-export function withSiteUri(item: ItemView, pageUrl: string): ItemView {
+export function withSiteUri(item: ItemView, pageUrl: string, match: UriMatch | null = null): ItemView {
   const origin = new URL(pageUrl).origin;
   const uris = item.login?.uris ?? [];
   if (!item.login || uris.some((u) => u.uri.replace(/\/+$/, "") === origin)) return item;
-  return { ...item, login: { ...item.login, uris: [...uris, { uri: origin, match: null }] } };
+  return { ...item, login: { ...item.login, uris: [...uris, { uri: origin, match }] } };
 }
 
 /** Parts of an item that only it may hold and that must never be lost by accident (2FA backup codes in notes …). */

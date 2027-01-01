@@ -101,6 +101,11 @@ async function openSite() {
   const tabId = await sw.evaluate(async (u) => (await chrome.tabs.query({ url: u + "*" }))[0]?.id, `${SITE}/login.html`);
   return { p, tabId };
 }
+/** the bar ignores clicks for a moment after it appeared or changed (arming delay against clickjacking) */
+async function armedClick(fr, sel) {
+  await sleep(700);
+  await fr.click(sel);
+}
 async function submit(p) {
   await p.waitForTimeout(800);
   await p.mouse.click(5, 5);
@@ -137,7 +142,7 @@ async function submit(p) {
     // untick it here, step 3 needs the entry to stay unmatched
     check("address tick on for an entry stored elsewhere", await fr.isChecked('[data-testid="notify-add-uri"]'));
     await fr.uncheck('[data-testid="notify-add-uri"]');
-    await fr.click('[data-testid="notify-update"]');
+    await armedClick(fr, '[data-testid="notify-update"]');
     const pw = await waitFor(async () => ((await itemNamed("Geraet richtig"))?.login.password === "Neu-2" ? true : undefined), 10000);
     check("filled entry updated", !!pw);
     const stale = await itemNamed("Geraet alt 1");
@@ -197,7 +202,7 @@ await newLogin("Relativ", "Rel-1", "http://localhost:8123", "rel@geraet.test", "
     check("related: shows that the entry has notes", body.includes("Notizen"), body);
     check("related: offers saving a new entry instead", (await fr.locator('[data-testid="notify-save-new"]').count()) === 1);
     check("related: address tick on", await fr.isChecked('[data-testid="notify-add-uri"]'));
-    await fr.click('[data-testid="notify-update"]');
+    await armedClick(fr, '[data-testid="notify-update"]');
     const it = await waitFor(async () => {
       const x = await itemNamed("Relativ");
       return x?.login.password === "Rel-2" ? x : undefined;
@@ -231,7 +236,13 @@ await newLogin("Dokumentenarchiv", "Archiv-1", "http://192.0.2.20", "archiv-admi
     await p.waitForTimeout(300);
     await p.screenshot({ path: `${SHOTS}/fill-save-search-bar.png` });
     check("search: address tick on", await fr.isChecked('[data-testid="notify-add-uri"]'));
+    // right after the choice changed, a click does not count (a page could have slid the bar under it)
+    await fr.uncheck('[data-testid="notify-add-uri"]');
+    await fr.check('[data-testid="notify-add-uri"]');
     await fr.click('[data-testid="notify-update"]');
+    await sleep(1500);
+    check("search: click right after a change ignored", (await itemNamed("Dokumentenarchiv"))?.login.password === "Archiv-1");
+    await armedClick(fr, '[data-testid="notify-update"]');
     const it = await waitFor(async () => {
       const x = await itemNamed("Dokumentenarchiv");
       return x?.login.password === "Archiv-2" ? x : undefined;

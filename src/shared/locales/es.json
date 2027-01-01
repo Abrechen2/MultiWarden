@@ -1244,5 +1244,8 @@
  "Anderen Eintrag wählen…": "Elegir otra entrada…",
  "Als neuen Eintrag speichern": "Guardar como entrada nueva",
  "Stattdessen bestehenden Eintrag ändern…": "Actualizar una entrada existente en su lugar…",
- "Neu speichern": "Guardar nueva"
+ "Neu speichern": "Guardar nueva",
+ "Adresse hinzugefügt": "Dirección añadida",
+ "Adresse hinzufügen": "Añadir dirección",
+ "Adresse zu bestehendem Eintrag hinzufügen?": "¿Añadir la dirección a una entrada existente?"
 }

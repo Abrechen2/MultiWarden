@@ -1244,5 +1244,8 @@
  "Anderen Eintrag wählen…": "Choose another entry…",
  "Als neuen Eintrag speichern": "Save as a new entry",
  "Stattdessen bestehenden Eintrag ändern…": "Update an existing entry instead…",
- "Neu speichern": "Save new"
+ "Neu speichern": "Save new",
+ "Adresse hinzugefügt": "Address added",
+ "Adresse hinzufügen": "Add address",
+ "Adresse zu bestehendem Eintrag hinzufügen?": "Add the address to an existing entry?"
 }

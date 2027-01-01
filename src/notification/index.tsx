@@ -7,7 +7,19 @@ import "./notification.css";
 
 import { initLanguage, t } from "../shared/i18n";
 import { initAppearance } from "../shared/appearance";
+import { ArmState, isArmed } from "../inline-menu/arming";
 const token = decodeURIComponent(location.hash.slice(1));
+
+// Buttons that write ignore clicks right after the bar appeared or changed, while the browser reports it as
+// covered, and clicks a script made up: a page must not slide the bar under a click aimed at its own content.
+const arm: ArmState = { shownAt: performance.now(), occluded: false };
+const rearm = () => {
+  arm.shownAt = performance.now();
+};
+const armed = (ev: Event) => ev.isTrusted && isArmed(arm, performance.now());
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") rearm();
+});
 
 async function rpc(name: string, args: any) {
   const r = await chrome.runtime.sendMessage({ rpc: name, args });
@@ -108,10 +120,42 @@ function Bar() {
 
   useEffect(() => setFolder(""), [account]);
 
+  // what a click would write changed: wait again before it counts
+  useEffect(rearm, [d, mode, target, picked, addUri, account, folder, found]);
+
+  // IntersectionObserver v2 (Chromium): the bar covered by other content or made transparent
+  useEffect(() => {
+    if (!root.current) return;
+    let io: IntersectionObserver | undefined;
+    try {
+      io = new IntersectionObserver(
+        (entries) => {
+          for (const e of entries) {
+            const visible = (e as any).isVisible;
+            if (typeof visible !== "boolean") return; // no v2 support (Firefox)
+            if (visible && arm.occluded) rearm();
+            arm.occluded = !visible;
+          }
+        },
+        { trackVisibility: true, delay: 100, threshold: [0, 1] } as IntersectionObserverInit,
+      );
+      io.observe(root.current);
+    } catch {
+      /* not supported */
+    }
+    return () => io?.disconnect();
+  }, [root.current]);
+
+  // a new search result list: a choice that is no longer listed is dropped, nothing hidden gets the password
+  useEffect(() => {
+    if (picked && !found.some((x) => keyOf(x) === keyOf(picked))) setPicked(null);
+  }, [found]);
+
   useEffect(() => {
     if (mode !== "pick") return;
     const q = query.trim();
     if (!q) return setFound([]);
+    setFound([]);
     const timer = setTimeout(() => {
       rpc("notifySearch", { token, query: q })
         .then((r: { targets: NotificationTarget[] }) => setFound(r.targets))
@@ -130,7 +174,8 @@ function Bar() {
     setDone(msg);
     setTimeout(() => post({ close: true }), 1600);
   };
-  const act = async (fn: () => Promise<any>, msg: string) => {
+  const act = async (ev: Event, fn: () => Promise<any>, msg: string) => {
+    if (!armed(ev)) return;
     setBusy(true);
     setErr(null);
     acting.current = true;
@@ -155,14 +200,16 @@ function Bar() {
       ? t("Welcher Eintrag bekommt das neue Passwort?")
       : mode === "save"
         ? t("Login speichern?")
-        : d.kind === "update" && d.related
-          ? t("Passwort in bestehendem Eintrag ändern?")
+        : d.kind === "update" && d.related && d.targets.find((x) => keyOf(x) === target)?.samePassword
+          ? t("Adresse zu bestehendem Eintrag hinzufügen?")
+          : d.kind === "update" && d.related
+            ? t("Passwort in bestehendem Eintrag ändern?")
           : d.kind === "update"
             ? t("Passwort aktualisieren?")
       : d.kind === "confirmLogin"
         ? t("Hat die Anmeldung mit „{name}“ geklappt?", { name: d.confirmItem?.name ?? d.host })
         : t("Login speichern?");
-  const answer = (a: "yes" | "no" | "never", msg: string) => act(() => rpc("notifyOutcome", { token, answer: a }), msg);
+  const answer = (ev: Event, a: "yes" | "no" | "never", msg: string) => act(ev, () => rpc("notifyOutcome", { token, answer: a }), msg);
 
   const updateUri = (show: boolean) =>
     show && (
@@ -175,11 +222,12 @@ function Bar() {
   /** the proposed entries; the best one is preselected */
   const updateView = () => {
     const chosen = d.targets.find((x) => keyOf(x) === target);
-    const needsUri = target === "all" ? d.targets.some((x) => !x.matchesPage) : !!chosen && !chosen.matchesPage;
-    const chosenTargets =
-      target === "all"
-        ? d.targets.map((tx) => ({ accountKey: tx.accountKey, itemId: tx.itemId }))
-        : [{ accountKey: target.split("::")[0], itemId: target.split("::")[1] }];
+    const needsUri = target === "all" ? d.targets.some((x) => x.canAddUri) : !!chosen?.canAddUri;
+    const onlyUri = target !== "all" && !!chosen?.samePassword;
+    const chosenTargets = (target === "all" ? d.targets : d.targets.filter((x) => keyOf(x) === target)).map((tx) => ({
+      accountKey: tx.accountKey,
+      itemId: tx.itemId,
+    }));
     return (
       <>
         <div class="targets">
@@ -213,13 +261,17 @@ function Bar() {
           <span class="grow" />
           <button
             class="btn primary"
-            disabled={busy || !target}
+            disabled={busy || !chosenTargets.length || (onlyUri && !(needsUri && addUri))}
             data-testid="notify-update"
-            onClick={() =>
-              act(() => rpc("notifyUpdate", { token, targets: chosenTargets, addUri: needsUri && addUri }), t("Passwort aktualisiert"))
+            onClick={(ev) =>
+              act(
+                ev,
+                () => rpc("notifyUpdate", { token, targets: chosenTargets, addUri: needsUri && addUri }),
+                onlyUri ? t("Adresse hinzugefügt") : t("Passwort aktualisiert"),
+              )
             }
           >
-            {t("Passwort ändern")}
+            {onlyUri ? t("Adresse hinzufügen") : t("Passwort ändern")}
           </button>
         </div>
       </>
@@ -245,7 +297,7 @@ function Bar() {
         ))}
         {query.trim() && !found.length && <div class="muted small">{t("Kein Eintrag gefunden")}</div>}
       </div>
-      {updateUri(!!picked && !picked.matchesPage)}
+      {updateUri(!!picked?.canAddUri)}
       <div class="row">
         <button class="btn ghost" onClick={() => setMode("auto")}>
           {t("Zurück")}
@@ -253,22 +305,23 @@ function Bar() {
         <span class="grow" />
         <button
           class="btn primary"
-          disabled={busy || !picked}
+          disabled={busy || !picked || (picked.samePassword && !(picked.canAddUri && addUri))}
           data-testid="notify-update"
-          onClick={() =>
+          onClick={(ev) =>
             picked &&
             act(
+              ev,
               () =>
                 rpc("notifyUpdate", {
                   token,
                   targets: [{ accountKey: picked.accountKey, itemId: picked.itemId }],
-                  addUri: addUri && !picked.matchesPage,
+                  addUri: addUri && picked.canAddUri,
                 }),
-              t("Passwort aktualisiert"),
+              picked.samePassword ? t("Adresse hinzugefügt") : t("Passwort aktualisiert"),
             )
           }
         >
-          {t("Passwort ändern")}
+          {picked?.samePassword ? t("Adresse hinzufügen") : t("Passwort ändern")}
         </button>
       </div>
     </>
@@ -313,16 +366,16 @@ function Bar() {
                 <button
                   class="btn ghost"
                   disabled={busy}
-                  onClick={() => answer("never", t("Für diese Website wird nicht mehr gefragt"))}
+                  onClick={(ev) => answer(ev, "never", t("Für diese Website wird nicht mehr gefragt"))}
                   data-testid="notify-outcome-never"
                 >
                   {t("Nicht mehr fragen")}
                 </button>
                 <span class="grow" />
-                <button class="btn ghost" disabled={busy} onClick={() => answer("no", t("Gespeichert"))} data-testid="notify-outcome-no">
+                <button class="btn ghost" disabled={busy} onClick={(ev) => answer(ev, "no", t("Gespeichert"))} data-testid="notify-outcome-no">
                   {t("Nein")}
                 </button>
-                <button class="btn primary" disabled={busy} onClick={() => answer("yes", t("Gespeichert"))} data-testid="notify-outcome-yes">
+                <button class="btn primary" disabled={busy} onClick={(ev) => answer(ev, "yes", t("Gespeichert"))} data-testid="notify-outcome-yes">
                   {t("Ja")}
                 </button>
               </div>
@@ -373,7 +426,7 @@ function Bar() {
                   <button
                     class="btn ghost"
                     disabled={busy}
-                    onClick={() => act(() => rpc("notifyNever", { token }), t("Für diese Website wird nicht mehr gefragt"))}
+                    onClick={(ev) => act(ev, () => rpc("notifyNever", { token }), t("Für diese Website wird nicht mehr gefragt"))}
                     data-testid="notify-never"
                   >
                     {t("Nie für diese Website")}
@@ -384,8 +437,8 @@ function Bar() {
                   class="btn primary"
                   disabled={busy || !account}
                   data-testid="notify-save"
-                  onClick={() =>
-                    act(() => rpc("notifySave", { token, accountKey: account, folderId: folder || undefined }), t("Login gespeichert"))
+                  onClick={(ev) =>
+                    act(ev, () => rpc("notifySave", { token, accountKey: account, folderId: folder || undefined }), t("Login gespeichert"))
                   }
                 >
                   {mode === "save" ? t("Neu speichern") : t("Speichern")}

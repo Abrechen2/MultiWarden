@@ -1397,6 +1397,8 @@ export class VaultService {
       importPasskeys?: Record<string, string>[];
       /** refuse when the stored entry changed since this revision (e.g. on another device) */
       expectRevision?: string;
+      /** refuse instead of the folder/favorite-only save when the entry became read-only */
+      requireEdit?: boolean;
     } = {},
   ): Promise<ItemView | undefined> {
     const acc = this.account(accountKey);
@@ -1406,6 +1408,7 @@ export class VaultService {
     if (!isNew && !original) throw new Error(t("Eintrag nicht gefunden – bitte synchronisieren"));
     const api = this.api(acc);
     let res: any;
+    if (!isNew && original && original.edit === false && opts.requireEdit) throw new Error(t("Kein passender Eintrag"));
     if (!isNew && original && original.edit === false) {
       // read-only org item: only folder & favorite can be changed
       res = await api.send("PUT", `/ciphers/${item.id}/partial`, { folderId: item.folderId || null, favorite: !!item.favorite });
@@ -1413,7 +1416,7 @@ export class VaultService {
       return this.applyCipher(accountKey, merged);
     }
     // a field that could not be decrypted holds the failure text: saving would store that text as the value
-    if (item.decryptError || hasDecryptFailure(item))
+    if (item.decryptError || item.failedFields || hasDecryptFailure(item))
       throw new Error(t("Der Eintrag konnte nicht vollständig entschlüsselt werden und wird deshalb nicht gespeichert."));
     if (!isNew && opts.expectRevision && original?.revisionDate && original.revisionDate !== opts.expectRevision)
       throw new Error(t("Der Eintrag wurde inzwischen geändert – bitte prüfen und erneut versuchen."));
@@ -1909,7 +1912,7 @@ export class VaultService {
     if (item.deletedDate) throw new Error(t("Einträge im Papierkorb können nicht kopiert werden"));
     // the organization hides the password from this user: a copy would reveal it
     if (!item.viewPassword) throw new Error(t("Das Passwort dieses Eintrags ist für dich verborgen – er kann nicht kopiert werden."));
-    if (item.decryptError || hasDecryptFailure(item))
+    if (item.decryptError || item.failedFields || hasDecryptFailure(item))
       throw new Error(t("Der Eintrag konnte nicht vollständig entschlüsselt werden und wird deshalb nicht kopiert."));
     if (!personalItemAllowed(target.policies, item.type))
       throw new Error(t("Eine Richtlinie verbietet Einträge im persönlichen Tresor dieses Kontos."));

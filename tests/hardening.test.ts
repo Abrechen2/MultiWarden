@@ -58,6 +58,10 @@ async function cbcNoMac(plain: Uint8Array, key: SymKey) {
   check("plaintext password not accepted", view.login?.password !== "injected-pass", view.login?.password);
   check("plaintext username not accepted", view.login?.username !== "injected-user", view.login?.username);
   check("encrypted name still decrypts", view.name === "Bank", view.name);
+  // the view must never be saved back: the failure text or the dropped address would replace the real data
+  check("failed fields flagged (language-independent)", view.failedFields === true, view);
+  const clean = await decryptCipher("acc", { id: "c2", type: 1, name: await encryptString("Ok", key), login: {} }, { userKey: key, orgKeys: new Map() });
+  check("clean item not flagged", !clean.failedFields, clean);
 
   // M1: Argon2id parameter floor (Bitwarden minimums: t>=2, m>=16 MiB, p>=1)
   const argon = (iterations: number, memory: number, parallelism: number) =>

@@ -5,7 +5,8 @@ import { findDuplicates, sameSharedItem } from "../shared/duplicates";
 import { newLoginItem, valuableParts, withSiteUri } from "../shared/items";
 import type { LoginCapture, NotificationData, NotificationTarget } from "../shared/messages";
 import { baseDomain, hostnameOf, isBlockedUrl, isPortScopedHost } from "../shared/uri";
-import { CipherType, ItemView } from "../shared/types";
+import { CipherType, ItemView, UriMatch } from "../shared/types";
+import { insecureFor } from "./autofill";
 import { forgetFill, recentFill } from "./filled";
 import { ATTEMPT_TTL, classifyOutcome, type Attempt, type PageState } from "./login-attempt";
 import { itemRev, LoginOutcomes } from "./login-outcomes";
@@ -28,6 +29,8 @@ interface Pending {
   navigating?: boolean;
   /** entries the user found with "choose another entry…": they may be updated too ("accountKey/itemId") */
   offered?: string[];
+  /** revision of every entry when the bar first showed it ("accountKey/itemId" → revisionDate) */
+  revs?: Record<string, string>;
 }
 
 /** at most this many entries in the search of the bar */
@@ -138,7 +141,9 @@ export class NotificationService {
   }
 
   private async drop(p: Pending) {
-    await session.remove(["notify:" + p.tabId, "notifyTok:" + p.token]);
+    // a newer submission on the tab replaced this request: leave the newer one alone
+    const cur = await session.get<Pending>("notify:" + p.tabId);
+    await session.remove(cur && cur.token !== p.token ? "notifyTok:" + p.token : ["notify:" + p.tabId, "notifyTok:" + p.token]);
   }
 
   private async getAttempt(tabId: number): Promise<TrackedAttempt | undefined> {
@@ -477,13 +482,14 @@ export class NotificationService {
     }
     const items = await this.matching(p.url);
     const matchIds = new Set(items.map((i) => itemKey(i.accountKey, i.id)));
-    const target = (i: ItemView): NotificationTarget => this.target(i, matchIds);
+    const target = (i: ItemView): NotificationTarget => this.target(i, matchIds, p);
     base.searchHint = p.username || p.host;
     base.canSave = s.promptSave && !p.currentPassword;
     const offer = async (list: ItemView[], related = false): Promise<NotificationData> => {
       base.kind = "update";
       base.related = related;
       base.targets = list.map(target);
+      await this.remember(p, list);
       if (base.canSave) await this.saveChoices(base, items, unlocked);
       return base;
     };
@@ -513,8 +519,9 @@ export class NotificationService {
     if (p.currentPassword) return base;
     // no entry matches exactly: entries of the same host (other port or scheme) or domain come first, so that an
     // existing entry with its notes gets the new password instead of a duplicate
+    // an entry that already has this password is offered too (only the address is added): whether a bar appears
+    // must not tell the page that a guessed password is right
     const related = s.promptUpdate ? await this.related(p, matchIds) : [];
-    if (related.some((i) => i.login?.password === p.password)) return base; // stored under another address
     const editableRelated = related.filter((i) => i.edit);
     if (editableRelated.length) return offer(editableRelated, true);
     if (!s.promptSave) return base;
@@ -524,8 +531,9 @@ export class NotificationService {
   }
 
   /** what the bar shows of an entry */
-  private target(i: ItemView, matchIds: Set<string>): NotificationTarget {
+  private target(i: ItemView, matchIds: Set<string>, p: Pending): NotificationTarget {
     const a = this.svc.publicAccounts().find((x) => x.key === i.accountKey);
+    const matchesPage = matchIds.has(itemKey(i.accountKey, i.id));
     return {
       accountKey: i.accountKey,
       itemId: i.id,
@@ -533,9 +541,27 @@ export class NotificationService {
       accountLabel: a?.label ?? "",
       accountColor: a?.color ?? "",
       username: i.login?.username ?? "",
-      matchesPage: matchIds.has(itemKey(i.accountKey, i.id)),
+      matchesPage,
+      canAddUri: !matchesPage && !insecureFor(i, p.url),
+      samePassword: i.login?.password === p.password,
       extras: valuableParts(i),
     };
+  }
+
+  /** remembers the revision of the entries shown: an entry changed afterwards is refused once, so the bar shows it anew */
+  private async remember(p: Pending, list: ItemView[]) {
+    const cur = await this.get(p.tabId);
+    if (cur?.token !== p.token) return;
+    const revs = { ...(cur.revs ?? {}) };
+    let changed = false;
+    for (const i of list) {
+      const k = itemKey(i.accountKey, i.id);
+      if (i.revisionDate && !revs[k]) {
+        revs[k] = i.revisionDate;
+        changed = true;
+      }
+    }
+    if (changed) await this.put({ ...cur, revs });
   }
 
   /** folders and the default account for saving a new entry */
@@ -564,6 +590,8 @@ export class NotificationService {
       if (user && itemUser && itemUser !== user) continue;
       let best = 0;
       for (const u of i.login.uris) {
+        // "never" addresses and app addresses (androidapp:// …) are no web login of this site
+        if (u.match === UriMatch.Never || !/^https?:\/\//i.test(u.uri.trim())) continue;
         const h = hostnameOf(u.uri);
         if (!h) continue;
         if (h === host) best = Math.max(best, 2);
@@ -641,16 +669,26 @@ export class NotificationService {
     for (const tx of wanted) {
       const it = await this.svc.findItem(tx.accountKey, tx.itemId);
       if (!it?.login || it.deletedDate || !it.edit) return { ok: false, error: t("Kein passender Eintrag") };
+      // changed (e.g. on another device) since the bar showed it: refuse once, the bar then shows the current entry
+      const k = itemKey(tx.accountKey, tx.itemId);
+      const shown = cur.revs?.[k];
+      if (shown && it.revisionDate && shown !== it.revisionDate) {
+        await this.put({ ...cur, revs: { ...cur.revs, [k]: it.revisionDate } });
+        return { ok: false, error: t("Der Eintrag wurde inzwischen geändert – bitte prüfen und erneut versuchen.") };
+      }
       let updated: ItemView = structuredClone(it);
       const old = it.login.password;
-      updated.login!.password = p.password;
-      updated.login!.passwordRevisionDate = new Date().toISOString();
-      if (old)
-        updated.passwordHistory = [{ password: old, lastUsedDate: new Date().toISOString() }, ...(it.passwordHistory ?? [])].slice(0, 5);
-      if (addUri) updated = withSiteUri(updated, p.url);
+      if (old !== p.password) {
+        updated.login!.password = p.password;
+        updated.login!.passwordRevisionDate = new Date().toISOString();
+        if (old)
+          updated.passwordHistory = [{ password: old, lastUsedDate: new Date().toISOString() }, ...(it.passwordHistory ?? [])].slice(0, 5);
+      }
+      // only this host and port (not the whole domain), and never an http address for an https-only entry
+      if (addUri && !insecureFor(it, p.url)) updated = withSiteUri(updated, p.url, UriMatch.Host);
       try {
         // the copy must be the server's latest state, or changes made elsewhere (notes …) would be overwritten
-        await this.svc.saveItem(tx.accountKey, updated, false, { expectRevision: it.revisionDate });
+        await this.svc.saveItem(tx.accountKey, updated, false, { expectRevision: it.revisionDate, requireEdit: true });
       } catch (e: any) {
         return { ok: false, error: e?.message ?? String(e) };
       }
@@ -681,11 +719,15 @@ export class NotificationService {
       .filter((i) => i.type === CipherType.Login && i.login && !i.deletedDate && i.edit && unlocked.has(i.accountKey) && hit(i))
       .sort((a, b) => a.name.localeCompare(b.name, "de"))
       .slice(0, SEARCH_LIMIT);
-    // only entries the user was shown may be updated
-    const offered = [...new Set([...(p.offered ?? []), ...list.map((i) => itemKey(i.accountKey, i.id))])];
-    await this.put({ ...p, offered });
+    // only entries the user was shown may be updated; a request closed meanwhile stays closed
+    const cur = await this.byToken(token);
+    if (!cur) return { targets: [] };
+    const offered = [...new Set([...(cur.offered ?? []), ...list.map((i) => itemKey(i.accountKey, i.id))])];
+    const revs = { ...(cur.revs ?? {}) };
+    for (const i of list) if (i.revisionDate) revs[itemKey(i.accountKey, i.id)] ??= i.revisionDate;
+    await this.put({ ...cur, offered, revs });
     const matchIds = new Set((await this.matching(p.url)).map((i) => itemKey(i.accountKey, i.id)));
-    return { targets: list.map((i) => this.target(i, matchIds)) };
+    return { targets: list.map((i) => this.target(i, matchIds, p)) };
   }
 
   async never(token: string) {

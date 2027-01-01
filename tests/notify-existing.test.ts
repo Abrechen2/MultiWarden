@@ -86,7 +86,12 @@ async function prompt(url: string, username: string, password: string) {
     u?.login.uris.map((x: any) => x.uri).join() === "https://192.0.2.20,https://raphael.example.de",
     u?.login.uris,
   );
-  check("update checks the revision of the copy it writes", saved[0]?.opts?.expectRevision === "2026-01-01T00:00:00Z", saved[0]?.opts);
+  check("added address matches this host only", u?.login.uris[1]?.match === 1, u?.login.uris);
+  check(
+    "update checks the revision of the copy it writes and refuses read-only",
+    saved[0]?.opts?.expectRevision === "2026-01-01T00:00:00Z" && saved[0]?.opts?.requireEdit === true,
+    saved[0]?.opts,
+  );
 
   // 2. an entry the user was never shown cannot be updated through the token
   resetStorage();
@@ -107,10 +112,63 @@ async function prompt(url: string, username: string, password: string) {
   r = await ns.update(token, [{ accountKey: "a1", itemId: "nas" }], false);
   check("related: the chosen entry updated, no address added without the tick", r.ok && saved[0]?.item.login!.uris.length === 1, r);
 
-  // 4. the related entry already has the submitted password: nothing to ask
+  // 4. the related entry already has the submitted password: still offered (only the address is added), so the
+  //    bar's presence does not confirm a guessed password
   resetStorage();
+  saved.length = 0;
   token = await prompt("https://192.0.2.10:9443/login", "admin", "nas-pw");
-  check("related entry already has this password: no prompt", (await ns.dataFor(token)).kind === "none");
+  d = await ns.dataFor(token);
+  check("related entry with this password: offered, marked", d.kind === "update" && d.targets[0]?.samePassword === true, d);
+  r = await ns.update(token, [{ accountKey: "a1", itemId: "nas" }], true);
+  const same = saved[0]?.item;
+  check("same password: no history entry, address added", r.ok && !same?.passwordHistory?.length && same?.login.uris.length === 2, same);
+
+  // 4a. "never" and app addresses are no related web logins
+  ITEMS = [
+    login("nv", "Never", "admin", "x", "https://192.0.2.30", {}),
+    login("app", "App", "admin", "x", "androidapp://192.0.2.30", {}),
+  ];
+  ITEMS[0].login!.uris[0].match = 5 as any;
+  resetStorage();
+  token = await prompt("https://192.0.2.30:8443/", "admin", "y");
+  check("never / app addresses: not related", (await ns.dataFor(token)).kind === "save");
+  ITEMS = [ARCHIVE, NAS, OTHER];
+
+  // 4c. https-only entry, http page: the address is not added (it would switch off the https protection)
+  resetStorage();
+  saved.length = 0;
+  token = await prompt("http://192.0.2.10:8080/", "admin", "new");
+  d = await ns.dataFor(token);
+  check("http page, https-only entry: address cannot be added", d.targets[0]?.itemId === "nas" && d.targets[0]?.canAddUri === false, d.targets);
+  r = await ns.update(token, [{ accountKey: "a1", itemId: "nas" }], true);
+  check("http page: password updated, no http address", r.ok && saved[0]?.item.login!.uris.length === 1, saved[0]?.item.login);
+
+  // 4d. the entry changed (another device) after the bar showed it: refused once, then allowed
+  resetStorage();
+  saved.length = 0;
+  token = await prompt("https://192.0.2.10:9443/login", "admin", "newer");
+  await ns.dataFor(token);
+  const nasIdx = ITEMS.indexOf(NAS);
+  ITEMS[nasIdx] = { ...NAS, revisionDate: "2026-03-03T00:00:00Z", notes: "changed elsewhere" } as ItemView;
+  r = await ns.update(token, [{ accountKey: "a1", itemId: "nas" }], false);
+  check("changed since shown: refused once", !r.ok && /inzwischen geändert/.test(r.error) && saved.length === 0, r);
+  r = await ns.update(token, [{ accountKey: "a1", itemId: "nas" }], false);
+  check("second try: updated on top of the current entry", r.ok && saved[0]?.item.notes === "changed elsewhere", r);
+  ITEMS[nasIdx] = NAS;
+
+  // 4e. a closed request stays closed, and an update does not remove a newer request of the tab
+  resetStorage();
+  token = await prompt("https://raphael.example.de/geraete", "admin", "a");
+  await ns.close(token);
+  check("closed request: search finds nothing", (await ns.search(token, "admin")).targets.length === 0);
+  check("closed request: not revived", (await ns.byToken(token)) === undefined);
+  resetStorage();
+  const t1 = await prompt("https://raphael.example.de/geraete", "admin", "a");
+  await ns.search(t1, "admin");
+  const stale = await ns.byToken(t1);
+  const t2 = await prompt("https://raphael.example.de/geraete", "admin", "b");
+  await ns.drop(stale);
+  check("dropping an old request keeps the newer one", (await ns.byToken(t2))?.token === t2);
 
   // 4b. same host, but another username: a second account, not the same one under another address
   resetStorage();
@@ -137,6 +195,14 @@ async function prompt(url: string, username: string, password: string) {
   real.api = () => ({ send: async () => ({}) });
   real.unlocked = new Map();
   const broken = { ...ARCHIVE, notes: t("[Entschlüsselung fehlgeschlagen]") };
+  let errFlag = "";
+  await real.saveItem("a1", { ...ARCHIVE, failedFields: true }, false, {}).catch((e: Error) => (errFlag = e.message));
+  check("flagged undecryptable field (any language): not saved", errFlag.includes("nicht vollständig entschlüsselt"), errFlag);
+  let errRo = "";
+  const ro: any = Object.create(real);
+  ro.rawSync = async () => ({ ciphers: [{ id: "arch", edit: false, revisionDate: "2026-01-01T00:00:00Z" }] });
+  await ro.saveItem("a1", ARCHIVE, false, { requireEdit: true }).catch((e: Error) => (errRo = e.message));
+  check("became read-only: refused instead of a folder-only save", errRo !== "", errRo);
   let err = "";
   await real.saveItem("a1", broken, false, {}).catch((e: Error) => (err = e.message));
   check("undecryptable field: not saved", err.includes("nicht vollständig entschlüsselt"), err);

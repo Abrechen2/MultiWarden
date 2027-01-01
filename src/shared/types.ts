@@ -186,6 +186,8 @@ export interface ItemView {
   deletedDate?: string | null;
   archivedDate?: string | null;
   decryptError?: string;
+  /** some field or address could not be decrypted (shown as the failure text or left out): never save this view */
+  failedFields?: boolean;
 }
 
 export interface FolderView {
