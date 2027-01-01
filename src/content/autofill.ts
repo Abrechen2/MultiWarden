@@ -99,14 +99,13 @@ function closeMenu() {
 const labelsOf = (el: HTMLInputElement): Element[] => Array.from(el.labels ?? []);
 
 /**
- * The menu host is really on screen as we placed it: fully opaque through all ancestors, not filtered,
- * clipped, masked or scaled, inside the viewport and not covered by other content. Overlays with
- * `pointer-events: none` are invisible to hit testing – the menu page checks those itself where the
- * browser can (IntersectionObserver v2).
+ * One of our hosts is really on screen: fully opaque through all ancestors, not filtered, clipped,
+ * masked or scaled (`size` is the size we gave it), where we placed it (`at`, if given), inside the
+ * viewport and not covered by other content. Overlays with `pointer-events: none` are invisible to hit
+ * testing – the framed page checks those itself where the browser can (IntersectionObserver v2).
  */
-function menuRendered(): boolean {
-  const host = menuHost;
-  if (!host || !host.isConnected) return false;
+function hostRendered(host: HTMLElement, size: { width: number; height: number }, at?: { left: number; top: number }): boolean {
+  if (!host.isConnected) return false;
   let opacity = 1;
   for (let a: Element | null = host; a; a = composedParent(a)) {
     const cs = getComputedStyle(a);
@@ -118,11 +117,12 @@ function menuRendered(): boolean {
   }
   if (opacity < MIN_MENU_OPACITY) return false;
   const r = host.getBoundingClientRect();
-  if (Math.abs(r.width - menuBox.width) > 2 || Math.abs(r.left - menuBox.left) > 2 || Math.abs(r.top - menuBox.top) > 2) return false;
-  if (menuBox.height > 0 && Math.abs(r.height - menuBox.height) > 2) return false;
+  if (Math.abs(r.width - size.width) > 2) return false;
+  if (size.height > 0 && Math.abs(r.height - size.height) > 2) return false;
+  if (at && (Math.abs(r.left - at.left) > 2 || Math.abs(r.top - at.top) > 2)) return false;
   if (r.left < -1 || r.top < -1 || r.right > window.innerWidth + 1 || r.top >= window.innerHeight) return false;
-  if (menuBox.height > 0) {
-    // nothing painted on top of it (top entries, middle, bottom of the visible part)
+  if (size.height > 0) {
+    // nothing painted on top of it (top, middle, bottom of the visible part)
     const x = r.left + r.width / 2;
     const bottom = Math.min(r.bottom, window.innerHeight) - 1;
     for (const y of [r.top + Math.min(20, r.height / 2), (r.top + bottom) / 2, bottom - 4]) {
@@ -132,6 +132,9 @@ function menuRendered(): boolean {
   }
   return true;
 }
+
+/** The inline menu is on screen as we placed it. */
+const menuRendered = (): boolean => !!menuHost && hostRendered(menuHost, menuBox, menuBox);
 
 /** Check the menu again after the page changed something that can affect it (once per frame). */
 function queueRecheck() {
@@ -424,6 +427,14 @@ function showBar(token: string) {
   });
 }
 
+/**
+ * The save bar is on screen and uncovered. The background asks before it saves or updates anything,
+ * so a page cannot let the user click a bar it hides or paints over (Firefox has no IntersectionObserver v2).
+ */
+function barRendered(token: string): boolean {
+  return !!barHost && token === barToken && barHeight > 0 && hostRendered(barHost, { width: barHost.offsetWidth, height: barHeight });
+}
+
 function candidateField(t: EventTarget | null): { el: HTMLInputElement; kind: MenuKind } | null {
   let el = t as HTMLElement | null;
   // event retargeting through shadow roots
@@ -652,8 +663,9 @@ function init() {
     closeMenu();
     return r;
   };
-  chrome.runtime.onMessage.addListener((msg) => {
+  chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
     if (msg?.cmd === "closeInlineMenu") closeMenu();
+    if (msg?.cmd === "barRendered" && typeof msg.token === "string" && window.top === window) reply({ rendered: barRendered(msg.token) });
     if (msg?.cmd === "showNotification" && typeof msg.token === "string" && window.top === window) showBar(msg.token);
   });
 

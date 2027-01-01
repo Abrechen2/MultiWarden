@@ -46,7 +46,7 @@ svc.publicAccounts = () => [{ key: "a1", status: "unlocked", label: "Privat", co
 
 const ns: any = new (NotificationService as any)(
   svc,
-  { injectContentScript: async () => {}, probe: async () => null },
+  { injectContentScript: async () => {}, probe: async () => null, barRendered: async () => true },
   new LoginOutcomes(local),
 );
 

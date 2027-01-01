@@ -306,7 +306,7 @@ const tick = () => new Promise((r) => setTimeout(r, 50));
   check("passkey removed", after?.login?.passkeys === 0, after?.login);
 
   // ------------------------------------------------------------------ save-login prompt
-  const notify = new NotificationService(svc, { async injectContentScript() {} });
+  const notify = new NotificationService(svc, { async injectContentScript() {}, async barRendered() { return true; } } as any);
   const sender = (url: string) => ({ tab: { id: 7 } as any, frameId: 0, url }) as chrome.runtime.MessageSender;
   const pending = async () => {
     const p2 = sessionData["notify:7"];

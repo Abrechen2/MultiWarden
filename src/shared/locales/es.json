@@ -1247,5 +1247,7 @@
  "Neu speichern": "Guardar nueva",
  "Adresse hinzugefügt": "Dirección añadida",
  "Adresse hinzufügen": "Añadir dirección",
- "Adresse zu bestehendem Eintrag hinzufügen?": "¿Añadir la dirección a una entrada existente?"
+ "Adresse zu bestehendem Eintrag hinzufügen?": "¿Añadir la dirección a una entrada existente?",
+ "Die Leiste war verdeckt – bitte erneut versuchen.": "La barra estaba oculta o tapada; vuelve a intentarlo.",
+ "Die Adresse ist schon im Eintrag gespeichert.": "Esta dirección ya está guardada en la entrada."
 }

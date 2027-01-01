@@ -1247,5 +1247,7 @@
  "Neu speichern": "Save new",
  "Adresse hinzugefügt": "Address added",
  "Adresse hinzufügen": "Add address",
- "Adresse zu bestehendem Eintrag hinzufügen?": "Add the address to an existing entry?"
+ "Adresse zu bestehendem Eintrag hinzufügen?": "Add the address to an existing entry?",
+ "Die Leiste war verdeckt – bitte erneut versuchen.": "The bar was hidden or covered – please try again.",
+ "Die Adresse ist schon im Eintrag gespeichert.": "This address is already stored in the entry."
 }

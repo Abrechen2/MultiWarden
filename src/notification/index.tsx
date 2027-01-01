@@ -266,7 +266,7 @@ function Bar() {
             onClick={(ev) =>
               act(
                 ev,
-                () => rpc("notifyUpdate", { token, targets: chosenTargets, addUri: needsUri && addUri }),
+                () => rpc("notifyUpdate", { token, targets: chosenTargets, addUri: needsUri && addUri, onlyUri }),
                 onlyUri ? t("Adresse hinzugefügt") : t("Passwort aktualisiert"),
               )
             }
@@ -316,6 +316,7 @@ function Bar() {
                   token,
                   targets: [{ accountKey: picked.accountKey, itemId: picked.itemId }],
                   addUri: addUri && picked.canAddUri,
+                  onlyUri: picked.samePassword,
                 }),
               picked.samePassword ? t("Adresse hinzugefügt") : t("Passwort aktualisiert"),
             )
@@ -332,7 +333,8 @@ function Bar() {
       <div class="head">
         <Logo size={22} />
         <div class="t">
-          <b>{done ?? title}</b>
+          {/* related entries: always one line, so the bar's height cannot tell the page whether the password is reused */}
+          <b class={!done && d.kind === "update" && d.related && mode === "auto" ? "one" : undefined}>{done ?? title}</b>
           {!done && (
             <small>
               {d.host}

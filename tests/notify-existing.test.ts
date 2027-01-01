@@ -37,6 +37,7 @@ const ARCHIVE = login("arch", "Dokumentenarchiv", "admin", "old-pw", "https://19
 const NAS = login("nas", "NAS", "admin", "nas-pw", "https://192.0.2.10");
 const OTHER = login("other", "Forum", "alex", "x", "https://forum.example.org");
 let ITEMS: ItemView[] = [ARCHIVE, NAS, OTHER];
+let BAR_RENDERED = true;
 let MATCHES: ItemView[] = [];
 const saved: { accountKey: string; item: ItemView; isNew: boolean; opts: any }[] = [];
 
@@ -47,6 +48,7 @@ svc.settings = { ...DEFAULT_SETTINGS };
 svc.matchesForUrl = async () => MATCHES;
 svc.findItem = async (accountKey: string, id: string) => ITEMS.find((i) => i.accountKey === accountKey && i.id === id);
 svc.getVault = async () => ({ items: ITEMS, folders: [] });
+svc.isUnlocked = () => true;
 svc.publicAccounts = () => [{ key: "a1", status: "unlocked", label: "Privat", color: "#123456", initials: "P", serverLabel: "x" }];
 svc.saveItem = async (accountKey: string, item: ItemView, isNew: boolean, opts: any) => {
   saved.push({ accountKey, item, isNew, opts });
@@ -55,7 +57,7 @@ svc.saveItem = async (accountKey: string, item: ItemView, isNew: boolean, opts: 
 
 const ns: any = new (NotificationService as any)(
   svc,
-  { injectContentScript: async () => {}, probe: async () => null },
+  { injectContentScript: async () => {}, probe: async () => null, barRendered: async () => BAR_RENDERED },
   new LoginOutcomes(local),
 );
 
@@ -132,7 +134,47 @@ async function prompt(url: string, username: string, password: string) {
   resetStorage();
   token = await prompt("https://192.0.2.30:8443/", "admin", "y");
   check("never / app addresses: not related", (await ns.dataFor(token)).kind === "save");
+  // 4a'. the default rule "never" and addresses without a scheme
+  ITEMS = [login("bare", "Bare", "admin", "x", "192.0.2.30")];
+  resetStorage();
+  token = await prompt("https://192.0.2.30:8443/", "admin", "y");
+  check("address without scheme: related", (await ns.dataFor(token)).related === true);
+  svc.settings = { ...DEFAULT_SETTINGS, defaultUriMatch: 5 };
+  resetStorage();
+  token = await prompt("https://192.0.2.30:8443/", "admin", "y");
+  check("default rule never: not related", (await ns.dataFor(token)).kind === "save");
+  svc.settings = { ...DEFAULT_SETTINGS };
   ITEMS = [ARCHIVE, NAS, OTHER];
+
+  // 4f. "add address" never changes a password that changed meanwhile, and says when the address is there already
+  resetStorage();
+  saved.length = 0;
+  token = await prompt("https://192.0.2.10:8443/", "admin", "nas-pw");
+  await ns.dataFor(token);
+  NAS.login!.password = "changed-elsewhere";
+  r = await ns.update(token, [{ accountKey: "a1", itemId: "nas" }], true, true);
+  check("add address after a password change elsewhere: refused", !r.ok && saved.length === 0, r);
+  NAS.login!.password = "nas-pw";
+  const exactNas = login("nasx", "NAS exact", "admin", "nas-pw", "https://192.0.2.10:8443", {});
+  exactNas.login!.uris[0].match = 3 as any;
+  ITEMS = [exactNas];
+  resetStorage();
+  token = await prompt("https://192.0.2.10:8443/login", "admin", "nas-pw");
+  d = await ns.dataFor(token);
+  r = await ns.update(token, [{ accountKey: "a1", itemId: "nasx" }], true, true);
+  check("address already there (exact rule): reported, not 'added'", !r.ok && /schon im Eintrag/.test(r.error ?? "") && saved.length === 0, { d, r });
+  ITEMS = [ARCHIVE, NAS, OTHER];
+
+  // 4g. the bar is hidden or covered on the page: nothing is saved or changed
+  BAR_RENDERED = false;
+  resetStorage();
+  saved.length = 0;
+  token = await prompt("https://192.0.2.10:8443/", "admin", "new");
+  await ns.dataFor(token);
+  r = await ns.update(token, [{ accountKey: "a1", itemId: "nas" }], false);
+  const rs = await ns.save(token, "a1");
+  check("bar not rendered: update and save refused", !r.ok && !rs.ok && saved.length === 0, { r, rs });
+  BAR_RENDERED = true;
 
   // 4c. https-only entry, http page: the address is not added (it would switch off the https protection)
   resetStorage();

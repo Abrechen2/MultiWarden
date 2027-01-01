@@ -256,6 +256,35 @@ await newLogin("Dokumentenarchiv", "Archiv-1", "http://192.0.2.20", "archiv-admi
   await p.close();
 }
 
+// 6. the background saves only while the bar is really on screen: the page's own tab answers for its bar,
+//    and a page that hides it (opacity on an ancestor – Firefox cannot see that in the framed bar) gets a "no"
+{
+  const { p, tabId } = await openSite();
+  await p.fill("#u", "verdeckt");
+  await p.fill("#p", "Verdeckt-1");
+  await submit(p);
+  const fr = await notifyFrame(p, 10000);
+  check("covered: save bar shown", !!fr);
+  if (fr) {
+    await fr.waitForSelector('[data-testid="notify-save"]', { timeout: 10000 });
+    await p.waitForTimeout(300);
+    const token = decodeURIComponent(new URL(fr.url()).hash.slice(1));
+    const ask = () => sw.evaluate(([id, tok]) => chrome.tabs.sendMessage(id, { cmd: "barRendered", token: tok }, { frameId: 0 }), [tabId, token]);
+    check("covered: visible bar reported as rendered", (await ask())?.rendered === true);
+    check("covered: other token not rendered", (await sw.evaluate((id) => chrome.tabs.sendMessage(id, { cmd: "barRendered", token: "x" }, { frameId: 0 }), tabId))?.rendered === false);
+    await p.evaluate(() => (document.documentElement.style.opacity = "0.02"));
+    check("covered: hidden bar reported as not rendered", (await ask())?.rendered === false);
+    await p.evaluate(() => {
+      document.documentElement.style.opacity = "";
+      const d = document.createElement("div");
+      d.style.cssText = "position:fixed;inset:0;z-index:2147483647;background:#fff";
+      document.body.appendChild(d);
+    });
+    check("covered: bar under another element not rendered", (await ask())?.rendered === false);
+  }
+  await p.close();
+}
+
 await ctx.close();
 console.log(failed ? `E2E ${failed} FAILED` : "E2E ALL PASSED");
 process.exit(failed ? 1 : 0);

@@ -1247,5 +1247,7 @@
  "Neu speichern": "Enregistrer la nouvelle",
  "Adresse hinzugefügt": "Adresse ajoutée",
  "Adresse hinzufügen": "Ajouter l’adresse",
- "Adresse zu bestehendem Eintrag hinzufügen?": "Ajouter l’adresse à une entrée existante ?"
+ "Adresse zu bestehendem Eintrag hinzufügen?": "Ajouter l’adresse à une entrée existante ?",
+ "Die Leiste war verdeckt – bitte erneut versuchen.": "La barre était masquée ou recouverte – veuillez réessayer.",
+ "Die Adresse ist schon im Eintrag gespeichert.": "Cette adresse est déjà enregistrée dans l’entrée."
 }

@@ -70,6 +70,11 @@ body {
 .head .t b {
   font-size: 14px;
 }
+.head .t b.one {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .head .t small,
 .muted {
   color: var(--muted);

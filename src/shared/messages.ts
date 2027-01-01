@@ -372,7 +372,13 @@ export interface Rpc {
   notifyData: { req: { token: string }; res: NotificationData };
   notifySave: { req: { token: string; accountKey: string; folderId?: string }; res: { ok: boolean; error?: string } };
   notifyUpdate: {
-    req: { token: string; targets: { accountKey: string; itemId: string }[]; addUri?: boolean };
+    req: {
+      token: string;
+      targets: { accountKey: string; itemId: string }[];
+      addUri?: boolean;
+      /** the user was shown "add address": the password must not change (refused when the entry's password changed meanwhile) */
+      onlyUri?: boolean;
+    };
     res: { ok: boolean; error?: string };
   };
   notifySearch: { req: { token: string; query: string }; res: { targets: NotificationTarget[] } };

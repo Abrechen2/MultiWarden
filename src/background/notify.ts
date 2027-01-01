@@ -64,6 +64,8 @@ type Hooks = {
   injectContentScript(tabId: number): Promise<void>;
   /** page state of the tab for classifyOutcome; null when it cannot be read */
   probe(tabId: number): Promise<PageState | null>;
+  /** the bar with this token is on screen and uncovered in the tab (clickjacking guard before saving) */
+  barRendered(tabId: number, token: string): Promise<boolean>;
 };
 
 const TTL = 5 * 60_000;
@@ -590,12 +592,16 @@ export class NotificationService {
       if (user && itemUser && itemUser !== user) continue;
       let best = 0;
       for (const u of i.login.uris) {
-        // "never" addresses and app addresses (androidapp:// …) are no web login of this site
-        if (u.match === UriMatch.Never || !/^https?:\/\//i.test(u.uri.trim())) continue;
-        const h = hostnameOf(u.uri);
+        // "never" addresses (also by the default rule) and app addresses (androidapp:// …) are no web login of this site
+        if ((u.match ?? this.svc.settings.defaultUriMatch) === UriMatch.Never) continue;
+        const raw = u.uri.trim();
+        if (/^[a-z][a-z0-9+.-]*:\/\//i.test(raw) && !/^https?:\/\//i.test(raw)) continue;
+        // an address stored without a scheme ("nas.example.org") is a web address as well
+        const uri = /^https?:\/\//i.test(raw) ? raw : "https://" + raw;
+        const h = hostnameOf(uri);
         if (!h) continue;
         if (h === host) best = Math.max(best, 2);
-        else if (domain && baseDomain(u.uri) === domain) best = Math.max(best, 1);
+        else if (domain && baseDomain(uri) === domain) best = Math.max(best, 1);
       }
       if (!best) continue;
       const sameUser = !!user && itemUser === user;
@@ -632,6 +638,7 @@ export class NotificationService {
     const p = await this.byToken(token);
     if (!p) return { ok: false, error: t("Die Anfrage ist abgelaufen") };
     if (!this.svc.isUnlocked(accountKey)) return { ok: false, error: t("Konto ist gesperrt") };
+    if (!(await this.hooks.barRendered(p.tabId, token))) return { ok: false, error: t("Die Leiste war verdeckt – bitte erneut versuchen.") };
     let origin = p.url;
     try {
       origin = new URL(p.url).origin;
@@ -654,9 +661,15 @@ export class NotificationService {
     return { ok: true };
   }
 
-  async update(token: string, targets: { accountKey: string; itemId: string }[], addUri = false): Promise<{ ok: boolean; error?: string }> {
+  async update(
+    token: string,
+    targets: { accountKey: string; itemId: string }[],
+    addUri = false,
+    onlyUri = false,
+  ): Promise<{ ok: boolean; error?: string }> {
     const p = await this.byToken(token);
     if (!p) return { ok: false, error: t("Die Anfrage ist abgelaufen") };
+    if (onlyUri && !addUri) return { ok: false, error: t("Kein passender Eintrag") };
     const d = await this.data(p);
     const cur = (await this.byToken(token)) ?? p;
     const offered = new Set([...d.targets.map((x) => itemKey(x.accountKey, x.itemId)), ...(cur.offered ?? [])]);
@@ -666,6 +679,7 @@ export class NotificationService {
     if ((d.related || !onlyExact) && wanted.length !== 1) return { ok: false, error: t("Bitte genau einen Eintrag wählen") };
     if (!wanted.length || !wanted.every((x) => offered.has(itemKey(x.accountKey, x.itemId))))
       return { ok: false, error: t("Kein passender Eintrag") };
+    if (!(await this.hooks.barRendered(p.tabId, token))) return { ok: false, error: t("Die Leiste war verdeckt – bitte erneut versuchen.") };
     for (const tx of wanted) {
       const it = await this.svc.findItem(tx.accountKey, tx.itemId);
       if (!it?.login || it.deletedDate || !it.edit) return { ok: false, error: t("Kein passender Eintrag") };
@@ -676,6 +690,9 @@ export class NotificationService {
         await this.put({ ...cur, revs: { ...cur.revs, [k]: it.revisionDate } });
         return { ok: false, error: t("Der Eintrag wurde inzwischen geändert – bitte prüfen und erneut versuchen.") };
       }
+      // "add address" was shown because the passwords were equal: never turn it into a password change
+      if (onlyUri && it.login.password !== p.password)
+        return { ok: false, error: t("Der Eintrag wurde inzwischen geändert – bitte prüfen und erneut versuchen.") };
       let updated: ItemView = structuredClone(it);
       const old = it.login.password;
       if (old !== p.password) {
@@ -685,7 +702,12 @@ export class NotificationService {
           updated.passwordHistory = [{ password: old, lastUsedDate: new Date().toISOString() }, ...(it.passwordHistory ?? [])].slice(0, 5);
       }
       // only this host and port (not the whole domain), and never an http address for an https-only entry
-      if (addUri && !insecureFor(it, p.url)) updated = withSiteUri(updated, p.url, UriMatch.Host);
+      if (addUri && !insecureFor(it, p.url)) {
+        const before = updated;
+        updated = withSiteUri(updated, p.url, UriMatch.Host);
+        // the address is there already, but with a rule that does not match this page (exact, never …)
+        if (onlyUri && updated === before) return { ok: false, error: t("Die Adresse ist schon im Eintrag gespeichert.") };
+      }
       try {
         // the copy must be the server's latest state, or changes made elsewhere (notes …) would be overwritten
         await this.svc.saveItem(tx.accountKey, updated, false, { expectRevision: it.revisionDate, requireEdit: true });

@@ -120,6 +120,15 @@ const notifications = new NotificationService(
   svc,
   {
     injectContentScript,
+    // the save bar is really on screen in the tab's top frame (asked before anything is saved)
+    async barRendered(tabId, token) {
+      try {
+        const r = await chrome.tabs.sendMessage(tabId, { cmd: "barRendered", token }, { frameId: 0 });
+        return r?.rendered === true;
+      } catch {
+        return false;
+      }
+    },
     // page state after a login submission: the top frame (frameId 0) and all other frames
     async probe(tabId) {
       try {
@@ -799,7 +808,7 @@ const handlers: Record<string, Handler> = {
   },
   async notifyUpdate(args) {
     await svc.touch();
-    return notifications.update(args.token, Array.isArray(args.targets) ? args.targets : [], args.addUri === true);
+    return notifications.update(args.token, Array.isArray(args.targets) ? args.targets : [], args.addUri === true, args.onlyUri === true);
   },
   async notifySearch(args) {
     return notifications.search(args.token, args.query);

@@ -84,7 +84,7 @@ let probeImpl: (() => Promise<any>) | null = null;
 const outcomes = new LoginOutcomes(local);
 const ns: any = new (NotificationService as any)(
   svc,
-  { injectContentScript: async () => {}, probe: async () => (probeImpl ? probeImpl() : probeState) },
+  { injectContentScript: async () => {}, probe: async () => (probeImpl ? probeImpl() : probeState), barRendered: async () => true },
   outcomes,
 );
 
