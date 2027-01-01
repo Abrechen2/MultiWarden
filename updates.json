@@ -3,9 +3,9 @@
     "multiwarden@abrechen2.de": {
       "updates": [
         {
-          "version": "1.7.2",
-          "update_link": "https://github.com/Abrechen2/MultiWarden/releases/download/v1.7.2/MultiWarden-1.7.2.xpi",
-          "update_hash": "sha256:e6c823755a4dc9c4d5bd312328c98f2242c63f51c77db1e560de48dbf113574d"
+          "version": "1.7.3",
+          "update_link": "https://github.com/Abrechen2/MultiWarden/releases/download/v1.7.3/MultiWarden-1.7.3.xpi",
+          "update_hash": "sha256:637d5a26c345f4db290a41dd00235ad2c523b8431736feaea20694382955c01a"
         }
       ]
     }
