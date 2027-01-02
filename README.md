@@ -72,7 +72,7 @@ On top of that come most features of the official Bitwarden extension, including
 ### Generator, import, export and organizations
 
 - Password, passphrase (EFF word list) and username, including forwarded email aliases (addy.io, DuckDuckGo, Fastmail, Firefox Relay, Forward Email, SimpleLogin); encrypted generator history.
-- **Export** as JSON, CSV, encrypted JSON and ZIP with attachments; **import** from Bitwarden (encrypted too), KeePass 2 and CSV exports of other password managers.
+- **Export** as JSON, CSV, encrypted JSON and ZIP with attachments (a file that misses anything, such as cards in CSV or an undecryptable passkey, says so on screen); **import** from Bitwarden (encrypted too), KeePass 2 and CSV exports of other password managers.
 - Organization **policies** are enforced like in the official client; **event logs** and **at-risk passwords** (Access Intelligence) are supported.
 
 ### Tools

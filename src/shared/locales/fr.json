@@ -508,7 +508,6 @@
  "Es öffnet sich ein Tab mit Duo. Nach der Bestätigung geht es hier automatisch weiter.": "Un onglet Duo s’ouvre. Après confirmation, la suite se fait ici automatiquement.",
  "Exakt": "Exact",
  "Exportieren": "Exporter",
- "Exportiert – {n} Anhänge konnten nicht gespeichert werden": "Exporté – {n} pièces jointes n’ont pas pu être enregistrées",
  "Exportiert werden die persönlichen Einträge von {account}, ohne Einträge aus Organisationen.": "Les éléments personnels de {account} sont exportés, sans les éléments des organisations.",
  "Extra breit": "Très large",
  "Falls ein Konto mit dieser Adresse existiert, wurde der Hinweis per E-Mail verschickt.": "Si un compte existe avec cette adresse, l’indice a été envoyé par e-mail.",
@@ -1249,5 +1248,13 @@
  "Adresse hinzufügen": "Ajouter l’adresse",
  "Adresse zu bestehendem Eintrag hinzufügen?": "Ajouter l’adresse à une entrée existante ?",
  "Die Leiste war verdeckt – bitte erneut versuchen.": "La barre était masquée ou recouverte – veuillez réessayer.",
- "Die Adresse ist schon im Eintrag gespeichert.": "Cette adresse est déjà enregistrée dans l’entrée."
+ "Die Adresse ist schon im Eintrag gespeichert.": "Cette adresse est déjà enregistrée dans l’entrée.",
+ "{n} Einträge (Karten, Identitäten …) – CSV enthält nur Logins und Notizen": "{n} entrées (cartes, identités …) – le CSV ne contient que les identifiants et les notes",
+ "{n} Passkeys": "{n} clés d’accès",
+ "Teile von {n} Einträgen, die nicht entschlüsselt werden konnten": "des parties de {n} entrées qui n’ont pas pu être déchiffrées",
+ "{n} Anhänge": "{n} pièces jointes",
+ "Export unvollständig – siehe Hinweis": "Export incomplet – voir l’avertissement",
+ "Die Datei ist keine vollständige Sicherung. Es fehlen:": "Ce fichier n’est pas une sauvegarde complète. Il manque :",
+ "CSV enthält nur Logins und Notizen, ohne Passkeys und Anhänge. Für eine vollständige Sicherung JSON oder ZIP wählen.": "Le CSV ne contient que les identifiants et les notes, sans clés d’accès ni pièces jointes. Pour une sauvegarde complète, choisissez JSON ou ZIP.",
+ "{n} Einträge importiert – {p} Passkeys der Datei waren beschädigt und fehlen": "{n} entrées importées – {p} clés d’accès du fichier étaient endommagées et manquent"
 }

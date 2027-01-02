@@ -44,7 +44,7 @@ import { folderKey, setFolderLength, templateKey, setFolderTemplate } from "../s
 import { makeMatchContext, matchQuality, uriMatches } from "../shared/uri";
 import { AccountApi, bearerJson, camelize, CLIENT_NAME, decodeJwt, HttpError, sendBody } from "./api";
 import { local, session } from "./store";
-import { buildExport, decryptExport, ExportContext, ExportFormat, plainPasskeys } from "./transfer";
+import { buildExport, decryptExport, ExportContext, ExportFormat, ExportGaps, plainPasskeys } from "./transfer";
 import { mergePolicies, MpPolicy } from "../shared/mp-policy";
 import { EventCollector } from "./events";
 import {
@@ -1646,7 +1646,7 @@ export class VaultService {
     format: ExportFormat,
     verify: { mode: "mp" | "pin" | "otp"; secret: string },
     filePassword?: string,
-  ): Promise<{ data: string; fileName: string }> {
+  ): Promise<{ data: string; fileName: string; gaps: ExportGaps }> {
     const acc = this.account(accountKey);
     if (acc.policies?.disableExport)
       throw new Error(t("Eine Richtlinie deiner Organisation verbietet den Export des persönlichen Tresors."));
@@ -1659,7 +1659,7 @@ export class VaultService {
     } else if (!(await this.verifyUser(accountKey, verify.secret, verify.mode))) {
       throw new Error(verify.mode === "pin" ? t("Falsche PIN") : t("Falsches Master-Passwort"));
     }
-    const data = await buildExport(await this.exportContext(accountKey), format, filePassword);
+    const { data, gaps } = await buildExport(await this.exportContext(accountKey), format, filePassword);
     const ts = new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14);
     const who = acc.email.replace(/[^a-z0-9._-]+/gi, "_");
     const fileName =
@@ -1668,7 +1668,7 @@ export class VaultService {
         : format === "json"
           ? `bitwarden_export_${who}_${ts}.json`
           : `bitwarden_encrypted_export_${who}_${ts}.json`;
-    return { data, fileName };
+    return { data, fileName, gaps };
   }
 
   /** Encrypted Bitwarden export → unencrypted document (the popup converts it into items). */
@@ -1705,6 +1705,9 @@ export class VaultService {
       if (item.login) item.login = { ...item.login, uris: item.login.uris ?? [], passkeys: 0 };
       const req = await buildCipherRequest(item, null, keys, acc.id, { importPasskeys: it.passkeysPlain });
       req.folderId = null;
+      // archived entries stay archived (the import endpoint takes the date like the official clients send it)
+      const archived = typeof it.archivedDate === "string" ? Date.parse(it.archivedDate) : NaN;
+      if (!Number.isNaN(archived)) req.archivedDate = new Date(archived).toISOString();
       const name = it.folderName?.trim();
       if (name) {
         let idx = folderIndex.get(name);

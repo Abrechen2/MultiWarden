@@ -188,6 +188,7 @@ function bitwardenCsv(rows: string[][]): ParsedImport {
       reprompt: g("reprompt") === "1" ? 1 : 0,
       fields,
       folderName: g("folder") || undefined,
+      archivedDate: fileDate(g("archivedDate")),
     };
     if (isNote) base.secureNote = { type: 0 };
     else
@@ -205,6 +206,13 @@ function bitwardenCsv(rows: string[][]): ParsedImport {
     items.push(base);
   }
   return { format: "bitwardencsv", items };
+}
+
+/** An ISO date from a file, or undefined for anything that is not a date. */
+function fileDate(v: unknown): string | undefined {
+  if (typeof v !== "string" || !v.trim()) return undefined;
+  const ms = Date.parse(v.trim());
+  return Number.isNaN(ms) ? undefined : new Date(ms).toISOString();
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -239,6 +247,7 @@ export function fromBitwardenDoc(doc: any): ImportItem[] {
         .filter((p: any) => p?.password)
         .map((p: any) => ({ password: p.password, lastUsedDate: p.lastUsedDate ?? new Date().toISOString() })),
       folderName: c.folderId ? folders.get(c.folderId) : undefined,
+      archivedDate: fileDate(c.archivedDate),
     };
     switch (type) {
       case CipherType.Login:

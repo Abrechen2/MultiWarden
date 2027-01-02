@@ -508,7 +508,6 @@
  "Es öffnet sich ein Tab mit Duo. Nach der Bestätigung geht es hier automatisch weiter.": "A Duo tab opens. After confirming, this continues here automatically.",
  "Exakt": "Exact",
  "Exportieren": "Export",
- "Exportiert – {n} Anhänge konnten nicht gespeichert werden": "Exported – {n} attachments could not be saved",
  "Exportiert werden die persönlichen Einträge von {account}, ohne Einträge aus Organisationen.": "The personal items of {account} are exported, without items of organizations.",
  "Extra breit": "Extra wide",
  "Falls ein Konto mit dieser Adresse existiert, wurde der Hinweis per E-Mail verschickt.": "If an account with this address exists, the hint has been sent by email.",
@@ -1249,5 +1248,13 @@
  "Adresse hinzufügen": "Add address",
  "Adresse zu bestehendem Eintrag hinzufügen?": "Add the address to an existing entry?",
  "Die Leiste war verdeckt – bitte erneut versuchen.": "The bar was hidden or covered – please try again.",
- "Die Adresse ist schon im Eintrag gespeichert.": "This address is already stored in the entry."
+ "Die Adresse ist schon im Eintrag gespeichert.": "This address is already stored in the entry.",
+ "{n} Einträge (Karten, Identitäten …) – CSV enthält nur Logins und Notizen": "{n} entries (cards, identities …) – CSV holds only logins and notes",
+ "{n} Passkeys": "{n} passkeys",
+ "Teile von {n} Einträgen, die nicht entschlüsselt werden konnten": "parts of {n} entries that could not be decrypted",
+ "{n} Anhänge": "{n} attachments",
+ "Export unvollständig – siehe Hinweis": "Export incomplete – see the notice",
+ "Die Datei ist keine vollständige Sicherung. Es fehlen:": "This file is not a complete backup. Missing:",
+ "CSV enthält nur Logins und Notizen, ohne Passkeys und Anhänge. Für eine vollständige Sicherung JSON oder ZIP wählen.": "CSV holds only logins and notes, without passkeys and attachments. For a complete backup choose JSON or ZIP.",
+ "{n} Einträge importiert – {p} Passkeys der Datei waren beschädigt und fehlen": "{n} entries imported – {p} passkeys in the file were damaged and are missing"
 }

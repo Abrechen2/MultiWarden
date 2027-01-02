@@ -36,6 +36,8 @@ async function popup(rpc: (message: any) => Promise<unknown>, items?: unknown[])
   return page;
 }
 
+const NO_GAPS = { passkeys: 0, skipped: 0, unreadable: 0 };
+
 async function exportZip(groups: [string, string[]][]) {
   const key = generateCbcHmacKey();
   const items = groups.map(([name, names], i) => ({
@@ -46,7 +48,7 @@ async function exportZip(groups: [string, string[]][]) {
   }));
   const page = await popup(async ({ rpc, args }) => {
     if (rpc === "verifyMethods") return { ok: true, data: { mp: true } };
-    if (rpc === "exportVault") return { ok: true, data: { fileName: "vault.json", data: "{}" } };
+    if (rpc === "exportVault") return { ok: true, data: { fileName: "vault.json", data: "{}", gaps: NO_GAPS } };
     const fileName = items[args.itemId].attachments[args.attachmentId].fileName;
     if (fileName === "missing") return { ok: false, error: "offline" };
     const bytes = await encryptFileData(strToU8(`${args.itemId}-${args.attachmentId}`), key);
@@ -58,11 +60,12 @@ async function exportZip(groups: [string, string[]][]) {
   const download = page.waitForEvent("download");
   await page.getByTestId("export-run").click();
   const message = await page.getByRole("status").textContent();
+  const banner = (await page.getByTestId("export-incomplete").count()) ? await page.getByTestId("export-incomplete").innerText() : "";
   const files = unzipSync(readFileSync(await (await download).path()));
   await page.close();
   assert.equal(strFromU8(files["data.json"]), "{}");
   delete files["data.json"];
-  return { message, files };
+  return { message, files, banner };
 }
 
 test("ZIP preserves original paths and every payload, including numbered and case-only collisions", async () => {
@@ -91,9 +94,33 @@ test("ZIP preserves original paths and every payload, including numbered and cas
 });
 
 test("incomplete ZIP reports the missing count", async () => {
-  const { files, message } = await exportZip([["Folder", ["ok", "missing", "missing"]]]);
+  const { files, message, banner } = await exportZip([["Folder", ["ok", "missing", "missing"]]]);
   assert.deepEqual(Object.keys(files), ["attachments/Folder/ok"]);
-  assert.match(message!, /2 Anhänge/);
+  assert.match(message!, /unvollständig/);
+  assert.match(banner, /keine vollständige Sicherung/);
+  assert.match(banner, /2 Anhänge/);
+});
+
+test("an export with gaps says so and keeps saying it (CSV without cards, broken passkeys)", async () => {
+  const page = await popup(async ({ rpc }) => {
+    if (rpc === "verifyMethods") return { ok: true, data: { mp: true } };
+    if (rpc === "exportVault")
+      return { ok: true, data: { fileName: "vault.csv", data: "name\r\n", gaps: { passkeys: 1, skipped: 3, unreadable: 0 } } };
+    throw new Error("unexpected " + rpc);
+  }, []);
+  await page.getByTestId("export-format").selectOption("csv");
+  assert.match(await page.getByTestId("export-csv-hint").innerText(), /nur Logins und Notizen/);
+  await page.fill('input[name="export-secret"]', "test");
+  const download = page.waitForEvent("download");
+  await page.getByTestId("export-run").click();
+  await download;
+  const message = await page.getByRole("status").textContent();
+  const banner = await page.getByTestId("export-incomplete").innerText();
+  await page.waitForTimeout(500);
+  await page.close();
+  assert.doesNotMatch(message!, /Tresor exportiert/);
+  assert.match(banner, /3 Einträge/);
+  assert.match(banner, /1 Passkeys/);
 });
 
 // Exercise the real popup and VaultService with an in-memory account and scripted HTTP responses.
@@ -107,10 +134,12 @@ async function importFile(
   const service = new VaultService(() => {});
   await service.ready;
   const calls: string[] = [];
+  const posted: any[] = [];
   let offline = failure === "sync";
   t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
     if (init.method === "POST" && url.endsWith("/ciphers/import")) {
       calls.push("post");
+      posted.push(JSON.parse(String(init.body)));
       if (failure === "offline") throw new Error("offline");
       if (failure === "timeout") return new Response(null, { status: 408 });
       if (failure === "rejected") return Response.json({ message: "Invalid input" }, { status: 400 });
@@ -149,14 +178,14 @@ async function importFile(
       JSON.stringify({
         items: [
           { type: 2, name: "First" },
-          { type: 2, name: "Second" },
+          { type: 2, name: "Second", archivedDate: "2026-06-01T00:00:00.000Z" },
         ],
       }),
     ),
   });
   await page.getByTestId("import-run").click();
   await page.locator(".banner, .toast").first().waitFor();
-  return { page, calls, reconnect: () => (offline = false) };
+  return { page, calls, posted, reconnect: () => (offline = false) };
 }
 
 test("a confirmed import survives failed syncs and retry only refreshes the vault", async (t) => {
@@ -209,7 +238,12 @@ test("a rejected import preserves the form for correction", async (t) => {
 });
 
 test("normal import confirms the count after refreshing", async (t) => {
-  const { page, calls } = await importFile(t, "none");
+  const { page, calls, posted } = await importFile(t, "none");
   assert.deepEqual(calls, ["post", "sync", "view"]);
   assert.match(await page.innerText("body"), /2 Einträge importiert/);
+  // the archived entry of the file is imported as archived, the other one is not
+  assert.deepEqual(
+    posted[0].ciphers.map((c: any) => c.archivedDate ?? null),
+    [null, "2026-06-01T00:00:00.000Z"],
+  );
 });

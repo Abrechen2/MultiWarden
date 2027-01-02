@@ -33,31 +33,44 @@ const PASSKEY_FIELDS = [
   "discoverable",
 ];
 
+/** What an export could not write: it is reported to the user, never only logged. */
+export interface ExportGaps {
+  /** passkeys left out because a field could not be decrypted (an empty field would be a broken passkey) */
+  passkeys: number;
+  /** entries the format cannot hold (CSV: everything but logins and notes) */
+  skipped: number;
+  /** entries written with fields that could not be decrypted */
+  unreadable: number;
+}
+
+const noGaps = (): ExportGaps => ({ passkeys: 0, skipped: 0, unreadable: 0 });
+
 /**
- * Passkeys of a raw cipher in plain form (Bitwarden export format). `strict`: a field that cannot be
- * decrypted throws instead of becoming empty (copying must not produce a broken passkey).
+ * Passkeys of a raw cipher in plain form (Bitwarden export format). A passkey with a field that cannot be
+ * decrypted is never written with an empty field: `strict` throws (copying must not produce a broken
+ * passkey), otherwise it is left out and counted in `gaps`.
  */
-export async function plainPasskeys(raw: any, keys: AccountKeys, strict = false): Promise<any[] | undefined> {
+export async function plainPasskeys(raw: any, keys: AccountKeys, strict = false, gaps?: ExportGaps): Promise<any[] | undefined> {
   const list = raw?.login?.fido2Credentials;
   if (!Array.isArray(list) || !list.length) return undefined;
   const key = await cipherKeyFor(raw, keys);
   const out: any[] = [];
   for (const f of list) {
     const o: any = {};
-    for (const k of PASSKEY_FIELDS)
-      o[k] = f[k]
-        ? await decryptString(f[k], key).catch((e) => {
-            if (strict) throw e;
-            return "";
-          })
-        : k === "discoverable"
-          ? "false"
-          : "";
+    try {
+      for (const k of PASSKEY_FIELDS) o[k] = f[k] ? await decryptString(f[k], key) : k === "discoverable" ? "false" : "";
+    } catch (e) {
+      if (strict) throw e;
+      if (gaps) gaps.passkeys++;
+      continue;
+    }
     o.creationDate = f.creationDate ?? new Date().toISOString();
     out.push(o);
   }
   return out;
 }
+
+const unreadable = (i: ItemView) => !!(i.decryptError || i.failedFields);
 
 const nn = (v: string | undefined | null) => (v === undefined || v === "" ? null : v);
 
@@ -123,12 +136,13 @@ export function exportItem(i: ItemView, passkeys?: any[]): any {
   return o;
 }
 
-async function unencryptedJson(ctx: ExportContext): Promise<string> {
+async function unencryptedJson(ctx: ExportContext, gaps: ExportGaps): Promise<string> {
   const rawById = new Map<string, any>((ctx.raw.ciphers ?? []).map((c: any) => [c.id, c]));
   const items = [];
   for (const i of ctx.items) {
     if (i.organizationId || i.deletedDate) continue;
-    items.push(exportItem(i, i.type === CipherType.Login ? await plainPasskeys(rawById.get(i.id), ctx.keys) : undefined));
+    if (unreadable(i)) gaps.unreadable++;
+    items.push(exportItem(i, i.type === CipherType.Login ? await plainPasskeys(rawById.get(i.id), ctx.keys, false, gaps) : undefined));
   }
   return JSON.stringify({ encrypted: false, folders: ctx.folders.map((f) => ({ id: f.id, name: f.name })), items }, null, "  ");
 }
@@ -139,7 +153,7 @@ function csvCell(v: unknown): string {
   return /[",\r\n]/.test(s) || /^\s|\s$/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
 }
 
-function csv(ctx: ExportContext): string {
+function csv(ctx: ExportContext, gaps: ExportGaps): string {
   const folderName = new Map(ctx.folders.map((f) => [f.id, f.name]));
   const cols = [
     "folder",
@@ -158,7 +172,13 @@ function csv(ctx: ExportContext): string {
   const rows = [cols.join(",")];
   for (const i of ctx.items) {
     if (i.organizationId || i.deletedDate) continue;
-    if (i.type !== CipherType.Login && i.type !== CipherType.SecureNote) continue;
+    // the Bitwarden CSV format has columns for logins and notes only (same as the official clients)
+    if (i.type !== CipherType.Login && i.type !== CipherType.SecureNote) {
+      gaps.skipped++;
+      continue;
+    }
+    if (unreadable(i)) gaps.unreadable++;
+    if (i.type === CipherType.Login && i.login?.passkeys) gaps.passkeys += i.login.passkeys;
     const login = i.type === CipherType.Login;
     rows.push(
       [
@@ -229,11 +249,17 @@ async function passwordKey(password: string, salt: string, kdf: KdfConfig): Prom
   return stretchKey(await deriveKeyFromPassword(password, salt, kdf));
 }
 
-export async function buildExport(ctx: ExportContext, format: ExportFormat, password?: string): Promise<string> {
+export async function buildExport(ctx: ExportContext, format: ExportFormat, password?: string): Promise<{ data: string; gaps: ExportGaps }> {
+  const gaps = noGaps();
+  return { data: await buildDocument(ctx, format, gaps, password), gaps };
+}
+
+async function buildDocument(ctx: ExportContext, format: ExportFormat, gaps: ExportGaps, password?: string): Promise<string> {
   switch (format) {
     case "csv":
-      return csv(ctx);
+      return csv(ctx, gaps);
     case "encrypted_json":
+      // the server's own encrypted data: nothing is decrypted, so nothing can get lost
       return accountEncryptedJson(ctx);
     case "password_json": {
       if (!password) throw new Error(t("Bitte ein Dateipasswort eingeben"));
@@ -246,7 +272,7 @@ export async function buildExport(ctx: ExportContext, format: ExportFormat, pass
         kdfType: ctx.kdf.kdf,
         kdfIterations: ctx.kdf.iterations,
         encKeyValidation_DO_NOT_EDIT: await encryptString(newGuid(), key),
-        data: await encryptString(await unencryptedJson(ctx), key),
+        data: await encryptString(await unencryptedJson(ctx, gaps), key),
       };
       if (ctx.kdf.kdf === 1) {
         doc.kdfMemory = ctx.kdf.memory;
@@ -255,7 +281,7 @@ export async function buildExport(ctx: ExportContext, format: ExportFormat, pass
       return JSON.stringify(doc, null, "  ");
     }
     default:
-      return unencryptedJson(ctx);
+      return unencryptedJson(ctx, gaps);
   }
 }
 
@@ -289,9 +315,11 @@ export async function decryptExport(ctx: ExportContext, doc: any, password?: str
   const folders = [];
   for (const f of doc.folders ?? []) folders.push({ id: f.id, name: await decryptString(f.name, ctx.keys.userKey).catch(() => "") });
   const items = [];
+  const gaps = noGaps();
   for (const c of doc.items ?? []) {
     const view = await decryptCipher(ctx.accountKey, { ...c, organizationId: null }, ctx.keys);
-    items.push(exportItem(view, c.type === CipherType.Login ? await plainPasskeys(c, ctx.keys) : undefined));
+    items.push(exportItem(view, c.type === CipherType.Login ? await plainPasskeys(c, ctx.keys, false, gaps) : undefined));
   }
-  return { encrypted: false, folders, items };
+  // passkeys of the file that cannot be decrypted are not imported as broken ones; the popup says so
+  return { encrypted: false, folders, items, passkeysLeftOut: gaps.passkeys };
 }

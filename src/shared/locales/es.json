@@ -508,7 +508,6 @@
  "Es öffnet sich ein Tab mit Duo. Nach der Bestätigung geht es hier automatisch weiter.": "Se abrirá una pestaña de Duo. Tras confirmar, continuará aquí automáticamente.",
  "Exakt": "Exacto",
  "Exportieren": "Exportar",
- "Exportiert – {n} Anhänge konnten nicht gespeichert werden": "Exportado – no se pudieron guardar {n} adjuntos",
  "Exportiert werden die persönlichen Einträge von {account}, ohne Einträge aus Organisationen.": "Se exportan los elementos personales de {account}, sin los elementos de organizaciones.",
  "Extra breit": "Muy ancho",
  "Falls ein Konto mit dieser Adresse existiert, wurde der Hinweis per E-Mail verschickt.": "Si existe una cuenta con esta dirección, se ha enviado la pista por correo.",
@@ -1249,5 +1248,13 @@
  "Adresse hinzufügen": "Añadir dirección",
  "Adresse zu bestehendem Eintrag hinzufügen?": "¿Añadir la dirección a una entrada existente?",
  "Die Leiste war verdeckt – bitte erneut versuchen.": "La barra estaba oculta o tapada; vuelve a intentarlo.",
- "Die Adresse ist schon im Eintrag gespeichert.": "Esta dirección ya está guardada en la entrada."
+ "Die Adresse ist schon im Eintrag gespeichert.": "Esta dirección ya está guardada en la entrada.",
+ "{n} Einträge (Karten, Identitäten …) – CSV enthält nur Logins und Notizen": "{n} entradas (tarjetas, identidades…): el CSV solo incluye inicios de sesión y notas",
+ "{n} Passkeys": "{n} llaves de acceso",
+ "Teile von {n} Einträgen, die nicht entschlüsselt werden konnten": "partes de {n} entradas que no se pudieron descifrar",
+ "{n} Anhänge": "{n} adjuntos",
+ "Export unvollständig – siehe Hinweis": "Exportación incompleta: consulta el aviso",
+ "Die Datei ist keine vollständige Sicherung. Es fehlen:": "Este archivo no es una copia de seguridad completa. Falta:",
+ "CSV enthält nur Logins und Notizen, ohne Passkeys und Anhänge. Für eine vollständige Sicherung JSON oder ZIP wählen.": "El CSV solo incluye inicios de sesión y notas, sin llaves de acceso ni adjuntos. Para una copia completa, elige JSON o ZIP.",
+ "{n} Einträge importiert – {p} Passkeys der Datei waren beschädigt und fehlen": "{n} entradas importadas: {p} llaves de acceso del archivo estaban dañadas y faltan"
 }

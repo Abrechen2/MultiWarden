@@ -38,7 +38,7 @@ bash tests/run-node.sh tests/crypto.test.ts
 
 The same works for `policies`, `hardening`, `autofill-hardening`, `clickjacking`, `copy-item`, `move-item`,
 `move-item-org`, `duplicates-compare`, `dup-evidence`, `cleanup`, `uri-match`, `folder-defaults`,
-`notify-filled`, `notify-existing`, `notify-outcome`, `login-attempt` and `login-outcomes`.
+`notify-filled`, `notify-existing`, `notify-outcome`, `login-attempt`, `login-outcomes` and `export-gaps`.
 
 Two tests drive a real Chromium without servers: `content-dom` (form detection, visibility, filling) and
 `confirm-dialog`. Set `CHROMIUM_PATH` to a Chromium binary (or run `npx playwright-core install chromium`):

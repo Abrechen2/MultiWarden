@@ -138,6 +138,8 @@ export function ExportView() {
   const [otpSent, setOtpSent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  /** what the last export file is missing; stays on screen until the next export */
+  const [gaps, setGaps] = useState<string[]>([]);
   useEffect(() => {
     setMethods(null);
     setSecret("");
@@ -153,6 +155,7 @@ export function ExportView() {
 
   async function run() {
     setError("");
+    setGaps([]);
     if (format === "encrypted_json" && encType === "password") {
       if (filePw.length < 8) return setError(t("Das Dateipasswort muss mindestens 8 Zeichen haben."));
       if (filePw !== filePw2) return setError(t("Die Dateipasswörter stimmen nicht überein."));
@@ -168,16 +171,22 @@ export function ExportView() {
         secret,
         filePassword: fmt === "password_json" ? filePw : undefined,
       });
+      const missing: string[] = [];
+      if (r.gaps.skipped)
+        missing.push(t("{n} Einträge (Karten, Identitäten …) – CSV enthält nur Logins und Notizen", { n: r.gaps.skipped }));
+      if (r.gaps.passkeys) missing.push(t("{n} Passkeys", { n: r.gaps.passkeys }));
+      if (r.gaps.unreadable) missing.push(t("Teile von {n} Einträgen, die nicht entschlüsselt werden konnten", { n: r.gaps.unreadable }));
       if (format === "zip") {
         const personal = app.vault.items.filter((i) => i.accountKey === accountKey && !i.organizationId && !i.deletedDate);
         const { zip, skipped } = await buildZip(r.data, accountKey, personal);
         saveFile(zip.slice().buffer as ArrayBuffer, r.fileName.replace(/\.json$/, ".zip"), "application/zip");
-        if (skipped) toast.show(t("Exportiert – {n} Anhänge konnten nicht gespeichert werden", { n: skipped }), "error");
-        else toast.show(t("Tresor exportiert"));
+        if (skipped) missing.push(t("{n} Anhänge", { n: skipped }));
       } else {
         saveFile(r.data, r.fileName, format === "csv" ? "text/csv" : "application/json");
-        toast.show(t("Tresor exportiert"));
       }
+      setGaps(missing);
+      if (missing.length) toast.show(t("Export unvollständig – siehe Hinweis"), "error");
+      else toast.show(t("Tresor exportiert"));
       setSecret("");
     } catch (e: any) {
       setError(t(e?.message ?? String(e)));
@@ -241,6 +250,11 @@ export function ExportView() {
               </Field>
             </>
           )}
+          {format === "csv" && (
+            <div class="banner warn" data-testid="export-csv-hint">
+              {t("CSV enthält nur Logins und Notizen, ohne Passkeys und Anhänge. Für eine vollständige Sicherung JSON oder ZIP wählen.")}
+            </div>
+          )}
           {(format === "json" || format === "csv" || format === "zip") && (
             <div class="banner warn">
               {t("Diese Datei enthält deine Daten unverschlüsselt. Bewahre sie sicher auf und lösche sie nach der Verwendung.")}
@@ -291,7 +305,17 @@ export function ExportView() {
               )}
             </>
           )}
-          {error && <div class="banner error">{error}</div>}
+{gaps.length > 0 && (
+            <div class="banner error" role="alert" data-testid="export-incomplete">
+              <strong>{t("Die Datei ist keine vollständige Sicherung. Es fehlen:")}</strong>
+              <ul style={{ margin: "4px 0 0", paddingLeft: "18px" }}>
+                {gaps.map((g) => (
+                  <li key={g}>{g}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+                    {error && <div class="banner error">{error}</div>}
         </div>
       </main>
       <div class="footer-bar">
@@ -351,9 +375,11 @@ export function ImportView() {
     setBusy(true);
     try {
       let items = parsed.items;
+      let passkeysLeftOut = 0;
       if (parsed.encrypted) {
         const r = await call("importDecrypt", { accountKey, doc: parsed.encrypted.doc, password: filePw || undefined });
         items = fromBitwardenDoc(r.doc);
+        passkeysLeftOut = Number(r.doc?.passkeysLeftOut) || 0;
       }
       if (folder.trim())
         items = items.map((i) => ({ ...i, folderName: i.folderName ? `${folder.trim()}/${i.folderName}` : folder.trim() }));
@@ -373,7 +399,9 @@ export function ImportView() {
       } catch {
         return setPending({ accountKey, imported: r.imported, synced: true });
       }
-      toast.show(t("{n} Einträge importiert", { n: r.imported }));
+      if (passkeysLeftOut)
+        toast.show(t("{n} Einträge importiert – {p} Passkeys der Datei waren beschädigt und fehlen", { n: r.imported, p: passkeysLeftOut }), "error");
+      else toast.show(t("{n} Einträge importiert", { n: r.imported }));
       app.back();
     } catch (e: any) {
       setError(t(e?.message ?? String(e)));

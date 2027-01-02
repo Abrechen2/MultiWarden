@@ -290,7 +290,8 @@ export interface Rpc {
       secret: string;
       filePassword?: string;
     };
-    res: { data: string; fileName: string };
+    /** what the file could not hold: shown to the user, the export is incomplete */
+    res: { data: string; fileName: string; gaps: { passkeys: number; skipped: number; unreadable: number } };
   };
   importDecrypt: { req: { accountKey: string; doc: any; password?: string }; res: { doc: any } };
   importItems: { req: { accountKey: string; items: any[] }; res: ImportResult };
